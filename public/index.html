@@ -4797,7 +4797,7 @@ function footballCountryCodeForTeam(name){
     "france":"FR","england":"GB","scotland":"GB","wales":"GB",
     "northern ireland":"GB","spain":"ES","portugal":"PT","italy":"IT",
     "germany":"DE","netherlands":"NL","belgium":"BE","brazil":"BR",
-    "argentina":"AR","uruguay":"UY","colombia":"CO","mexico":"MX",
+    "argentina":"AR","velez sarsfield":"AR","independiente":"AR","deportivo moron":"AR","colon":"AR","tristan suarez":"AR","gimnasia y tiro":"AR","uruguay":"UY","colombia":"CO","mexico":"MX",
     "united states":"US","usa":"US","japan":"JP","south korea":"KR",
     "korea republic":"KR","korea dpr":"KP","north korea":"KP",
     "australia":"AU","switzerland":"CH","croatia":"HR","serbia":"RS",
@@ -4955,12 +4955,12 @@ function renderBatBotTeamFlag(value,teamName,countryCode,teamId,teamMetadata){
   const suppliedCode=String(countryCode||meta.country_code||meta.countryCode||meta.geo||"").trim().toUpperCase();
   const metadataCode=/^[A-Z]{2}$/.test(suppliedCode)?suppliedCode:footballCountryCodeForTeam(suppliedCode);
   const isNational=explicitNational===true||(!typeIsClub&&(typeIsNational||!!nameCode));
-  const code=isNational?(metadataCode||nameCode):"";
+  const code=metadataCode||nameCode;
   const countryFlag=/^[A-Z]{2}$/.test(code)
     ? String.fromCodePoint(...[...code].map(ch=>127397+ch.charCodeAt(0))) : "";
   const initials=String(teamName||"").trim().split(/\s+/).filter(Boolean)
     .slice(0,2).map(part=>part[0]).join("").toUpperCase();
-  const fallback=isNational?(countryFlag||initials||"⚽"):(initials||"⚽");
+  const fallback=countryFlag||initials||"⚽";
   const countryClass=isNational&&/^[A-Z]{2}$/.test(code)?" batbot-crest-country-"+code.toLowerCase():"";
   // Les sélections nationales utilisent les drapeaux SVG locaux (sans appel API).
   if(isNational&&/^[A-Z]{2}$/.test(code)){
