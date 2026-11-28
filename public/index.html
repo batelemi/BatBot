@@ -5005,7 +5005,7 @@ function renderBatBotTeamFlag(value,teamName,countryCode,teamId,teamMetadata){
     ||raw.startsWith("data:image/");
   const hasTeamId=/^\d{1,10}$/.test(String(teamId||"")) && Number(teamId)>0;
   const isBareLogoFile=/^[^/\\\\?#]+\.(png|jpe?g|webp|svg|gif)$/i.test(raw);
-  if(looksLikeImage || hasTeamId){
+  if(looksLikeImage && !local){
     const src=looksLikeImage && !isBareLogoFile
       ? (/^\/\//.test(raw)?"https:"+raw:raw)
       : (hasTeamId ? "/api/football/teams/"+encodeURIComponent(String(teamId))+"/logo" : "");
