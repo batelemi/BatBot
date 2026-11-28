@@ -243,6 +243,60 @@ module.exports = {
 const { fetchFixtures } = require('./sportapi-fixtures-service');
 const { analyzeSportApiMatches } = require('./sportapi-odds-service');
 
+const DAILY_FIXTURES_CACHE_TTL_MS = 10 * 60 * 1000;
+
+async function fetchDailyFixturesCached(date) {
+  if (!databasePool) {
+    return fetchFixtures(date);
+  }
+
+  const cachedResult = await databasePool.query(
+    `SELECT fixtures, fetched_at
+     FROM sportapi_fixtures_cache
+     WHERE fixture_date = $1::date`,
+    [date]
+  );
+
+  const cachedRow = cachedResult.rows[0];
+
+  if (
+    cachedRow &&
+    Array.isArray(cachedRow.fixtures) &&
+    Date.now() - new Date(cachedRow.fetched_at).getTime() <
+      DAILY_FIXTURES_CACHE_TTL_MS
+  ) {
+    return {
+      source: 'sportapi-cache',
+      date,
+      count: cachedRow.fixtures.length,
+      fixtures: cachedRow.fixtures,
+      cached: true
+    };
+  }
+
+  const response = await fetchFixtures(date);
+  const fixtures = Array.isArray(response.fixtures)
+    ? response.fixtures
+    : [];
+
+  await databasePool.query(
+    `INSERT INTO sportapi_fixtures_cache
+       (fixture_date, fixtures, fetched_at)
+     VALUES ($1::date, $2::jsonb, NOW())
+     ON CONFLICT (fixture_date)
+     DO UPDATE SET
+       fixtures = EXCLUDED.fixtures,
+       fetched_at = NOW()`,
+    [date, JSON.stringify(fixtures)]
+  );
+
+  return {
+    ...response,
+    fixtures,
+    cached: false
+  };
+}
+
 async function prepareDailyPicks(targetDate) {
   return withDailyLock(async client => {
     const now = new Date();
@@ -261,7 +315,7 @@ async function prepareDailyPicks(targetDate) {
     const fixturesById = new Map();
 
     for (const date of dates) {
-      const response = await fetchFixtures(date);
+      const response = await fetchDailyFixturesCached(date);
 
       for (const fixture of response.fixtures || []) {
         const kickoff = new Date(fixture?.fixture?.date || '');
@@ -484,7 +538,7 @@ async function updateDailyPickResults() {
     const fixturesById = new Map();
 
     for (const date of dates) {
-      const response = await fetchFixtures(date);
+      const response = await fetchDailyFixturesCached(date);
 
       for (const fixture of response.fixtures || []) {
         fixturesById.set(String(fixture.fixture.id), fixture);
