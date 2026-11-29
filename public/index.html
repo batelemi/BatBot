@@ -4950,8 +4950,46 @@ function batbotHideTeamImage(img){
     img.nextElementSibling.style.setProperty("display","flex","important");
   }
 }
-function batbotApiFootballTeamImageFallback(img){
-  batbotHideTeamImage(img);
+async function batbotApiFootballTeamImageFallback(img){
+  img.onload=null;
+  if(img.dataset.apiFootballTried){
+    batbotHideTeamImage(img);
+    return;
+  }
+  img.dataset.apiFootballTried="1";
+  const name=String(img.dataset.teamName||"").trim();
+  if(!name){
+    batbotHideTeamImage(img);
+    return;
+  }
+  try{
+    const params=new URLSearchParams({name});
+    if(img.dataset.teamCountry){
+      params.set("country",img.dataset.teamCountry);
+    }
+    const response=await fetch(
+      "/api/football/assets/team?"+params.toString(),
+      {credentials:"same-origin"}
+    );
+    if(!response.ok){
+      batbotHideTeamImage(img);
+      return;
+    }
+    const data=await response.json();
+    if(!data.url){
+      batbotHideTeamImage(img);
+      return;
+    }
+    const url=new URL(String(data.url));
+    if(url.protocol!=="https:"||url.hostname!=="media.api-sports.io"){
+      batbotHideTeamImage(img);
+      return;
+    }
+    img.onerror=()=>batbotHideTeamImage(img);
+    img.src=url.href;
+  }catch(_){
+    batbotHideTeamImage(img);
+  }
 }
 function batbotApiFootballFlagFallback(img){
   const code=String(img.dataset.countryCode||"").toLowerCase();
@@ -5826,12 +5864,40 @@ function showFinishedFootballMatch(item){
 }
 
 
-function batbotApiFootballLeagueImageFallback(img){
-  img.onerror=null;
+async function batbotApiFootballLeagueImageFallback(img){
   img.onload=null;
-  img.style.display="none";
-  if(img.nextElementSibling){
-    img.nextElementSibling.style.display="inline-flex";
+  if(img.dataset.apiFootballTried){
+    img.onerror=null;
+    img.style.display="none";
+    if(img.nextElementSibling)img.nextElementSibling.style.display="inline-flex";
+    return;
+  }
+  img.dataset.apiFootballTried="1";
+  const name=String(img.dataset.leagueName||"").trim();
+  if(!name){
+    img.onerror=null;
+    img.style.display="none";
+    if(img.nextElementSibling)img.nextElementSibling.style.display="inline-flex";
+    return;
+  }
+  try{
+    const params=new URLSearchParams({name});
+    const response=await fetch("/api/football/assets/league?"+params.toString(),{credentials:"same-origin"});
+    if(!response.ok)throw new Error("league asset unavailable");
+    const data=await response.json();
+    if(!data.url)throw new Error("league asset missing");
+    const url=new URL(String(data.url));
+    if(url.protocol!=="https:"||url.hostname!=="media.api-sports.io")throw new Error("invalid league asset URL");
+    img.onerror=()=>{
+      img.onerror=null;
+      img.style.display="none";
+      if(img.nextElementSibling)img.nextElementSibling.style.display="inline-flex";
+    };
+    img.src=url.href;
+  }catch(_){
+    img.onerror=null;
+    img.style.display="none";
+    if(img.nextElementSibling)img.nextElementSibling.style.display="inline-flex";
   }
 }
 
