@@ -3890,7 +3890,11 @@ app.get("/api/football/assets/team", requireUser, async (req, res) => {
     return res.json({ ok: true, url });
   } catch (error) {
     console.error("API-Football asset team:", error.message);
-    return res.status(503).json({
+    const status = error.code === "API_FOOTBALL_VISUAL_QUOTA" ||
+      error.code === "API_FOOTBALL_RATE_LIMIT"
+      ? 429
+      : 503;
+    return res.status(status).json({
       ok: false,
       error: "Le logo de l’équipe est temporairement indisponible."
     });
@@ -3910,7 +3914,11 @@ app.get("/api/football/assets/league", requireUser, async (req, res) => {
     return res.json({ ok: true, url });
   } catch (error) {
     console.error("API-Football asset league:", error.message);
-    return res.status(503).json({
+    const status = error.code === "API_FOOTBALL_VISUAL_QUOTA" ||
+      error.code === "API_FOOTBALL_RATE_LIMIT"
+      ? 429
+      : 503;
+    return res.status(status).json({
       ok: false,
       error: "L’emblème de la compétition est temporairement indisponible."
     });

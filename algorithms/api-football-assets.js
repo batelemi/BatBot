@@ -1,6 +1,8 @@
 'use strict';
 
-const DEFAULT_TTL_MS = 6 * 60 * 60 * 1000;
+const DEFAULT_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+const NEGATIVE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+const DEFAULT_DAILY_LIMIT = 70;
 const memoryCache = new Map();
 const inFlight = new Map();
 
@@ -36,7 +38,26 @@ function createApiFootballAssets({
         fetched_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
       )
     `);
-    console.log('BATBOT : cache PostgreSQL des assets API-Football prêt.');
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS api_football_visual_quota (
+        usage_date DATE PRIMARY KEY DEFAULT CURRENT_DATE,
+        request_count INTEGER NOT NULL DEFAULT 0
+          CHECK (request_count >= 0),
+        paused_until TIMESTAMPTZ
+      )
+    `);
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS api_football_visual_quota_state (
+        id SMALLINT PRIMARY KEY CHECK (id = 1),
+        paused_until TIMESTAMPTZ
+      )
+    `);
+    await pool.query(`
+      INSERT INTO api_football_visual_quota_state (id, paused_until)
+      VALUES (1, NULL)
+      ON CONFLICT (id) DO NOTHING
+    `);
+    console.log('BATBOT : cache et quota PostgreSQL API-Football prêts.');
   }
 
   function buildKey(kind, name, country) {
@@ -65,8 +86,14 @@ function createApiFootballAssets({
 
   async function readCached(key) {
     const memory = memoryCache.get(key);
-    if (memory && Date.now() - memory.fetchedAt < ttlMs) {
-      return memory.url;
+    if (memory) {
+      const cacheTtl = memory.url === false
+        ? NEGATIVE_TTL_MS
+        : ttlMs;
+
+      if (Date.now() - memory.fetchedAt < cacheTtl) {
+        return memory.url;
+      }
     }
 
     const result = await pool.query(
@@ -83,8 +110,11 @@ function createApiFootballAssets({
 
     const fetchedAt = new Date(row.fetched_at).getTime();
     const age = Date.now() - fetchedAt;
+    const cacheTtl = row.asset_url === ''
+      ? NEGATIVE_TTL_MS
+      : ttlMs;
 
-    if (!Number.isFinite(age) || age < 0 || age >= ttlMs) {
+    if (!Number.isFinite(age) || age < 0 || age >= cacheTtl) {
       return null;
     }
 
@@ -101,6 +131,51 @@ function createApiFootballAssets({
     return row.asset_url;
   }
 
+  async function reserveDailyCall() {
+    const configuredLimit = Number.parseInt(
+      process.env.API_FOOTBALL_VISUAL_DAILY_LIMIT || '',
+      10
+    );
+    const dailyLimit = Number.isInteger(configuredLimit) && configuredLimit > 0
+      ? configuredLimit
+      : DEFAULT_DAILY_LIMIT;
+
+    const result = await pool.query(
+      `INSERT INTO api_football_visual_quota (usage_date, request_count)
+       SELECT CURRENT_DATE, 1
+       WHERE NOT EXISTS (
+         SELECT 1
+         FROM api_football_visual_quota_state
+         WHERE id = 1 AND paused_until > NOW()
+       )
+       ON CONFLICT (usage_date) DO UPDATE SET
+         request_count = api_football_visual_quota.request_count + 1
+       WHERE api_football_visual_quota.request_count < $1
+         AND (
+           api_football_visual_quota.paused_until IS NULL
+           OR api_football_visual_quota.paused_until <= NOW()
+         )
+         AND NOT EXISTS (
+           SELECT 1
+           FROM api_football_visual_quota_state
+           WHERE id = 1 AND paused_until > NOW()
+         )
+       RETURNING request_count`,
+      [dailyLimit]
+    );
+
+    return result.rows.length > 0;
+  }
+
+  async function pauseAfterRateLimit() {
+    await pool.query(
+      `INSERT INTO api_football_visual_quota_state (id, paused_until)
+       VALUES (1, NOW() + INTERVAL '24 hours')
+       ON CONFLICT (id) DO UPDATE SET
+         paused_until = EXCLUDED.paused_until`
+    );
+  }
+
   async function searchAsset(kind, name, country) {
     if (!apiKey) {
       throw new Error('La clé API-Football n’est pas configurée sur le serveur.');
@@ -113,6 +188,13 @@ function createApiFootballAssets({
       params.set('country', String(country).trim());
     }
 
+    const reserved = await reserveDailyCall();
+    if (!reserved) {
+      const error = new Error('Quota quotidien API-Football visuel atteint ou suspendu.');
+      error.code = 'API_FOOTBALL_VISUAL_QUOTA';
+      throw error;
+    }
+
     const response = await fetchImpl(
       `https://v3.football.api-sports.io/${endpoint}?${params.toString()}`,
       {
@@ -121,6 +203,13 @@ function createApiFootballAssets({
         signal: AbortSignal.timeout(12000)
       }
     );
+
+    if (response.status === 429) {
+      await pauseAfterRateLimit();
+      const error = new Error('API-Football a répondu HTTP 429.');
+      error.code = 'API_FOOTBALL_RATE_LIMIT';
+      throw error;
+    }
 
     if (!response.ok) {
       throw new Error(`API-Football a répondu HTTP ${response.status}.`);
