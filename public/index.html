@@ -5003,12 +5003,8 @@ function renderBatBotTeamFlag(value,teamName,countryCode,teamId,teamMetadata){
   const local=batBotLocalTeamLogoUrl(teamName);
   const looksLikeImage=/^(https?:)?\/\//i.test(raw)||raw.startsWith("/")
     ||raw.startsWith("data:image/");
-  const hasTeamId=/^\d{1,10}$/.test(String(teamId||"")) && Number(teamId)>0;
-  const isBareLogoFile=/^[^/\\\\?#]+\.(png|jpe?g|webp|svg|gif)$/i.test(raw);
   if(looksLikeImage && !local){
-    const src=looksLikeImage && !isBareLogoFile
-      ? (/^\/\//.test(raw)?"https:"+raw:raw)
-      : (hasTeamId ? "/api/football/teams/"+encodeURIComponent(String(teamId))+"/logo" : "");
+    const src=/^\/\//.test(raw)?"https:"+raw:raw;
     return '<span class="batbot-team-crest'+crestClass+'"'+teamFallbackStyle+'><img src="'+escapeHtml(src)
       +'" alt="'+escapeHtml(teamName||"")+'" loading="lazy" referrerpolicy="no-referrer"'
       +(local?' data-local-fallback="'+escapeHtml(local)+'"':'')
