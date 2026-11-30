@@ -1118,6 +1118,20 @@ button .batbot-ui-icon,.btn .batbot-ui-icon{margin-right:.28em}
   letter-spacing:-.5px;
   text-shadow:0 1px 2px rgba(0,0,0,.22);
 }
+/* Maillot SVG de secours : fond uniforme et rendu centré */
+.batbot-team-crest-fallback.batbot-jersey-svg-fallback{
+  background:#10243A!important;
+  border-radius:inherit!important;
+  text-shadow:none!important;
+}
+.batbot-team-crest-fallback.batbot-jersey-svg-fallback svg{
+  display:block;
+  width:100%;
+  height:100%;
+  max-width:100%;
+  max-height:100%;
+}
+
 .batbot-team-crest.batbot-crest-country-ci .batbot-team-crest-fallback{
   color:#102235;
   background:linear-gradient(90deg,#F77F00 0 33.33%,#FFFFFF 33.33% 66.66%,#009A44 66.66% 100%);
@@ -5009,6 +5023,7 @@ function batbotFallbackJerseySvg(img){
     c3="hsl("+((hue+190)%360)+",65%,24%)";
   }
 
+  fallback.classList.add("batbot-jersey-svg-fallback");
   fallback.innerHTML=
     '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40" width="32" height="32" aria-hidden="true">'
     +'<path d="M13 4 5 9 1 18 9 22 12 17 12 36 28 36 28 17 31 22 39 18 35 9 27 4 23 8 17 8Z" fill="'+c1+'" stroke="'+c3+'" stroke-width="1.4" stroke-linejoin="round"/>'
