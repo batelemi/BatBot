@@ -89,8 +89,6 @@ const {
 } = require("./algorithms/sportapi-odds-service");
 const { fetchFixtures: fetchSportApiFixtures } = require("./algorithms/sportapi-fixtures-service");
 const { initializeSportApiQuota } = require("./algorithms/sportapi-quota");
-const { createApiFootballAssets } = require("./algorithms/api-football-assets");
-const apiFootballAssets = createApiFootballAssets({ pool });
 
 const { initializeFreePredictionIp, hashClientIp, recordFreePredictionIpEvent } = require("./algorithms/free-prediction-ip");
 
@@ -3876,63 +3874,6 @@ app.get("/api/football/status", requireUser, async (_req, res) => {
 });
 
 
-// API-Football : secours visuel uniquement, après échec des assets existants.
-app.get("/api/football/assets/team", requireUser, async (req, res) => {
-  const name = String(req.query.name || "").trim().slice(0, 100);
-  const country = String(req.query.country || "").trim().slice(0, 100);
-
-  if (!name) {
-    return res.status(400).json({ ok: false, error: "Nom de l’équipe requis." });
-  }
-
-  try {
-    const url = await apiFootballAssets.getAsset("team", name, country);
-    return res.json({ ok: true, url });
-  } catch (error) {
-    console.error("API-Football asset team:", error.message);
-    const status = error.code === "API_FOOTBALL_VISUAL_QUOTA" ||
-      error.code === "API_FOOTBALL_RATE_LIMIT"
-      ? 429
-      : 503;
-    return res.status(status).json({
-      ok: false,
-      error: "Le logo de l’équipe est temporairement indisponible."
-    });
-  }
-});
-
-app.get("/api/football/assets/league", requireUser, async (req, res) => {
-  const name = String(req.query.name || "").trim().slice(0, 100);
-  const country = String(req.query.country || "").trim().slice(0, 100);
-
-  if (!name) {
-    return res.status(400).json({ ok: false, error: "Nom de la compétition requis." });
-  }
-
-  try {
-    const url = await apiFootballAssets.getAsset("league", name, country);
-    return res.json({ ok: true, url });
-  } catch (error) {
-    console.error("API-Football asset league:", error.message);
-    const status = error.code === "API_FOOTBALL_VISUAL_QUOTA" ||
-      error.code === "API_FOOTBALL_RATE_LIMIT"
-      ? 429
-      : 503;
-    return res.status(status).json({
-      ok: false,
-      error: "L’emblème de la compétition est temporairement indisponible."
-    });
-  }
-});
-
-// Logos SportAPI.ai : proxy authentifié, sans exposer la clé au navigateur.
-app.get("/api/football/teams/:teamId/logo", requireUser, (_req, res) => {
-  return res.status(410).json({
-    ok: false,
-    error: "La récupération des logos distants est désactivée."
-  });
-});
-
 // Toujours revalider la page et le service worker pour éviter une ancienne interface.
 app.get("/", (_req, res) => {
   res.set("Cache-Control", "no-cache, no-store, must-revalidate");
@@ -4644,7 +4585,6 @@ async function startServer() {
     await initializeUserProfile();
     await initializeBookmakers();
     await initializeSportApiQuota(pool);
-    await apiFootballAssets.initialize();
     await initializeFreePredictionIp(pool);
     await initializeSportApiTeamHistoryCache(pool);
     await initializeSportApiFixturesCache();
