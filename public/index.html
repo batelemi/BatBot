@@ -4968,9 +4968,61 @@ function batBotLocalCompetitionLogoUrl(name){
   return map[key] ? "/football-logos/" + map[key] : "";
 }
 
+function batbotFallbackJerseySvg(img){
+  const wrapper=img&&img.parentElement;
+  const fallback=wrapper&&wrapper.querySelector(".batbot-team-crest-fallback");
+  if(!fallback)return false;
+
+  const code=String(img.dataset.countryCode||"").toUpperCase();
+  const national=wrapper.classList.contains("batbot-crest-national-flag")
+    ||wrapper.className.includes("batbot-crest-country-");
+
+  const countryColors={
+    CI:["#F77F00","#FFFFFF","#009A44"],
+    BF:["#E31B23","#009A44","#FCD116"],
+    GH:["#CE1126","#FCD116","#006B3F"],
+    NG:["#008751","#FFFFFF","#008751"],
+    FR:["#0055A4","#FFFFFF","#EF4135"],
+    IT:["#009246","#FFFFFF","#CE2B37"],
+    GB:["#012169","#FFFFFF","#C8102E"],
+    ES:["#AA151B","#F1BF00","#AA151B"],
+    DE:["#111111","#DD0000","#FFCE00"],
+    BR:["#009739","#FFDF00","#002776"],
+    AR:["#74ACDF","#FFFFFF","#74ACDF"],
+    SN:["#00853F","#FDEF42","#E31B23"],
+    MA:["#C1272D","#006233","#C1272D"],
+    JP:["#FFFFFF","#BC002D","#FFFFFF"]
+  };
+
+  let c1,c2,c3;
+  if(national&&countryColors[code]){
+    [c1,c2,c3]=countryColors[code];
+  }else{
+    const seed=String(img.dataset.teamName||code||"football");
+    let hash=0;
+    for(let i=0;i<seed.length;i++){
+      hash=((hash<<5)-hash+seed.charCodeAt(i))|0;
+    }
+    const hue=Math.abs(hash)%360;
+    c1="hsl("+hue+",78%,43%)";
+    c2="hsl("+((hue+38)%360)+",76%,70%)";
+    c3="hsl("+((hue+190)%360)+",65%,24%)";
+  }
+
+  fallback.innerHTML=
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40" width="32" height="32" aria-hidden="true">'
+    +'<path d="M13 4 5 9 1 18 9 22 12 17 12 36 28 36 28 17 31 22 39 18 35 9 27 4 23 8 17 8Z" fill="'+c1+'" stroke="'+c3+'" stroke-width="1.4" stroke-linejoin="round"/>'
+    +'<path d="M17 8H23V35H17Z" fill="'+c2+'"/>'
+    +'<path d="M15 4Q20 13 25 4L23 8H17Z" fill="'+c3+'"/>'
+    +'</svg>';
+  fallback.style.setProperty("display","flex","important");
+  return true;
+}
+
 function batbotHideTeamImage(img){
   img.onerror=null;
   img.style.setProperty("display","none","important");
+  if(batbotFallbackJerseySvg(img))return;
   if(img.nextElementSibling){
     img.nextElementSibling.style.setProperty("display","flex","important");
   }
