@@ -1090,6 +1090,9 @@ button .batbot-ui-icon,.btn .batbot-ui-icon{margin-right:.28em}
 #footballResults .batbot-fixture-league-name{min-width:0;overflow-wrap:anywhere}
 #footballResults .batbot-fixture-teams{display:grid;grid-template-columns:minmax(0,1fr) 34px minmax(0,1fr);align-items:center;gap:7px;text-align:center}
 #footballResults .batbot-fixture-team{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;min-width:0;font-size:13px;font-weight:900;line-height:1.25;overflow-wrap:anywhere}
+.batbot-team-label{display:inline-flex;align-items:center;justify-content:center;gap:5px;min-width:0;max-width:100%}
+.batbot-team-kit{display:inline-block;width:23px;height:27px;flex:0 0 23px;object-fit:contain;vertical-align:middle;filter:drop-shadow(0 1px 2px rgba(0,0,0,.35))}
+
 #footballResults .batbot-team-crest{width:42px;height:42px;display:flex;align-items:center;justify-content:center;flex:0 0 42px;border-radius:50%;background:#f8fafc;border:1px solid rgba(255,255,255,.22);box-shadow:0 3px 10px rgba(0,0,0,.22);overflow:hidden}
 #footballResults .batbot-team-crest img{display:block;width:100%;height:100%;object-fit:contain;padding:3px}
 
@@ -4809,6 +4812,28 @@ function footballCountryCodeForTeam(name){
   return map[key]||"";
 }
 
+function renderBatBotTeamKit(teamName){
+  let key=String(teamName||"")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g,"")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g," ")
+    .trim();
+
+  key=key.replace(/\s+(women|woman|female|men|man|male|ladies|girls|boys|u\d{2})$/i,"").trim();
+
+  const kits={
+    "cote d ivoire":"ivory-coast-home.svg",
+    "ivory coast":"ivory-coast-home.svg",
+    "burkina faso":"burkina-faso-home.svg"
+  };
+
+  const file=kits[key];
+  if(!file)return "";
+
+  return '<img class="batbot-team-kit" src="/football-kits/'+file+'" alt="" aria-hidden="true" loading="lazy">';
+}
+
 function batBotNormalizeLogoName(value){
   return String(value||"").normalize("NFD").replace(/[\u0300-\u036f]/g,"")
     .toLowerCase().replace(/&/g," and ").replace(/[^a-z0-9]+/g," ").trim()
@@ -6000,7 +6025,7 @@ function renderFootballFixtures(fixtures,checkedDate){
     const country=translateFootballCountry(league.country||league.area||"");
     const leagueTitle=(country?country+" · ":"")+translateFootballCompetition(league.name||"Compétition");
     const cardClass=live?' batbot-match-live-pitch':finished?' batbot-match-finished':(!blocked&&isAnalyzableFixture(item)?' batbot-match-upcoming':'');
-    return '<div class="match-card'+cardClass+'">'+(live?renderBatBotLivePitchBackground():'')+'<div class="batbot-fixture-league"><span class="batbot-fixture-league-name">'+competitionEmblem+escapeHtml(leagueTitle)+'</span><span>'+escapeHtml(date)+'</span></div><div class="batbot-fixture-teams"><div class="batbot-fixture-team">'+homeBadge+'<span>'+escapeHtml(home)+'</span></div><span class="batbot-fixture-vs">VS</span><div class="batbot-fixture-team">'+awayBadge+'<span>'+escapeHtml(away)+'</span></div></div><div class="batbot-fixture-meta"><span class="batbot-fixture-status">'+escapeHtml(status)+'</span>'+(score?'<strong>'+escapeHtml(score)+'</strong>':"")+'</div>'+action+'</div>';
+    return '<div class="match-card'+cardClass+'">'+(live?renderBatBotLivePitchBackground():'')+'<div class="batbot-fixture-league"><span class="batbot-fixture-league-name">'+competitionEmblem+escapeHtml(leagueTitle)+'</span><span>'+escapeHtml(date)+'</span></div><div class="batbot-fixture-teams"><div class="batbot-fixture-team">'+homeBadge+'<span class="batbot-team-label">'+renderBatBotTeamKit(homeTeam.name||home)+escapeHtml(home)+'</span></div><span class="batbot-fixture-vs">VS</span><div class="batbot-fixture-team">'+awayBadge+'<span class="batbot-team-label">'+renderBatBotTeamKit(awayTeam.name||away)+escapeHtml(away)+'</span></div></div><div class="batbot-fixture-meta"><span class="batbot-fixture-status">'+escapeHtml(status)+'</span>'+(score?'<strong>'+escapeHtml(score)+'</strong>':"")+'</div>'+action+'</div>';
   }).join("")+(fixtures.length>visibleCount?'<button type="button" class="btn secondary" id="batbotShowMoreFixtures" style="width:100%;margin-top:10px">Voir plus de matchs · '+(fixtures.length-visibleCount)+' restants</button>':"");
   const moreButton=box.querySelector("#batbotShowMoreFixtures");if(moreButton)moreButton.addEventListener("click",function(){window.batBotVisibleFixtureCount=visibleCount+20;if(window.batBotLastRenderedMode==="daily")window.batBotDailyVisibleFixtureCount=window.batBotVisibleFixtureCount;renderFootballFixtures(fixtures,checkedDate);});
   box.querySelectorAll("[data-batbot-fixture-index]").forEach(function(button){button.addEventListener("click",function(){const item=fixtures[Number(button.getAttribute("data-batbot-fixture-index"))];if(!item)return;if(isFinishedFixture(item))return showFinishedFootballMatch(item);if(!isAnalyzableFixture(item))return showToast("Ce match n’est pas disponible pour l’analyse.","error"); analyzeFootballMatch(item?.teams?.home?.name||"",item?.teams?.away?.name||"",item?.teams?.home?.id,item?.teams?.away?.id,item);});});
@@ -6046,7 +6071,7 @@ function renderBatBotLeagueFixtures(fixtures){
     const awayId=awayTeam.id??awayTeam.team_id??awayTeam.teamId??null;
     const homeBadge=renderBatBotTeamFlag(homeLogo,homeTeam.name||home,homeCountry,homeId,homeTeam);
     const awayBadge=renderBatBotTeamFlag(awayLogo,awayTeam.name||away,awayCountry,awayId,awayTeam);
-    return '<article class="batbot-league-match"><div class="batbot-league-match-teams"><span>'+homeBadge+' '+escapeHtml(home)+'</span><b>VS</b><span>'+awayBadge+' '+escapeHtml(away)+'</span></div><div class="batbot-league-match-meta">'+escapeHtml(date)+' · '+escapeHtml(statusText)+'</div>'+action+'</article>';
+    return '<article class="batbot-league-match"><div class="batbot-league-match-teams"><span>'+homeBadge+' <span class="batbot-team-label">'+renderBatBotTeamKit(homeTeam.name||home)+escapeHtml(home)+'</span></span><b>VS</b><span>'+awayBadge+' <span class="batbot-team-label">'+renderBatBotTeamKit(awayTeam.name||away)+escapeHtml(away)+'</span></span></div><div class="batbot-league-match-meta">'+escapeHtml(date)+' · '+escapeHtml(statusText)+'</div>'+action+'</article>';
   }).join("");
   list.innerHTML='<button type="button" class="btn secondary" id="batbotLeagueBack">← Tous les championnats</button><div class="batbot-league-group-title">'+(renderBatBotCompetitionEmblem(group.logo,group.name,true)||'🏆')+' <span>'+escapeHtml(translateFootballCompetition(group.name))+'</span></div>'+rows;
   const back=list.querySelector('#batbotLeagueBack');if(back)back.addEventListener('click',function(){window.batBotSelectedLeagueKey="";renderBatBotLeagueFixtures(all);});

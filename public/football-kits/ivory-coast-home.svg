@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 260">
+  <title>BATBOT PRO - Maillot personnalisé Côte d'Ivoire domicile</title>
+  <defs>
+    <clipPath id="shirt">
+      <path d="M78 24 L101 12 Q120 30 139 12 L162 24
+        L218 58 L192 104 L165 88
+        L165 238 Q120 252 75 238
+        L75 88 L48 104 L22 58 Z"/>
+    </clipPath>
+  </defs>
+
+  <g clip-path="url(#shirt)">
+    <rect width="240" height="260" fill="#F28C28"/>
+    <rect x="96" y="0" width="48" height="260" fill="#FFFFFF"/>
+    <path d="M0 0 H36 L76 260 H30 Z" fill="#168A45"/>
+    <path d="M204 0 H240 L210 260 H164 Z" fill="#168A45"/>
+    <path d="M0 190 L240 130 V158 L0 218 Z"
+      fill="#FFFFFF" opacity=".22"/>
+  </g>
+
+  <path d="M78 24 L101 12 Q120 30 139 12 L162 24
+    L218 58 L192 104 L165 88
+    L165 238 Q120 252 75 238
+    L75 88 L48 104 L22 58 Z"
+    fill="none" stroke="#D96F18" stroke-width="4"
+    stroke-linejoin="round"/>
+
+  <path d="M101 12 Q120 30 139 12"
+    fill="none" stroke="#168A45" stroke-width="8"
+    stroke-linecap="round"/>
+
+  <path d="M109 35 L131 35 L128 48 L112 48 Z"
+    fill="#168A45"/>
+</svg>
