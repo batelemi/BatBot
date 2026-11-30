@@ -4982,14 +4982,23 @@ function batBotLocalCompetitionLogoUrl(name){
   return map[key] ? "/football-logos/" + map[key] : "";
 }
 
-function batbotFallbackJerseySvg(img){
-  const wrapper=img&&img.parentElement;
-  const fallback=wrapper&&wrapper.querySelector(".batbot-team-crest-fallback");
-  if(!fallback)return false;
+function batbotBuildJerseySvg(teamName,code,national){
+  const name=String(teamName||"football");
+  const country=String(code||"").toUpperCase();
+  const key=(national?"national:":"club:")+(national?country:name.trim().toLowerCase());
 
-  const code=String(img.dataset.countryCode||"").toUpperCase();
-  const national=wrapper.classList.contains("batbot-crest-national-flag")
-    ||wrapper.className.includes("batbot-crest-country-");
+  window.batBotJerseySvgCache=window.batBotJerseySvgCache||new Map();
+  const cache=window.batBotJerseySvgCache;
+  if(cache.has(key))return cache.get(key);
+
+  const storageKey="batbotJerseySvg_v1_"+key;
+  try{
+    const saved=localStorage.getItem(storageKey);
+    if(saved&&saved.startsWith("<svg")){
+      cache.set(key,saved);
+      return saved;
+    }
+  }catch(_){}
 
   const countryColors={
     CI:["#F77F00","#FFFFFF","#009A44"],
@@ -5009,10 +5018,10 @@ function batbotFallbackJerseySvg(img){
   };
 
   let c1,c2,c3;
-  if(national&&countryColors[code]){
-    [c1,c2,c3]=countryColors[code];
+  if(national&&countryColors[country]){
+    [c1,c2,c3]=countryColors[country];
   }else{
-    const seed=String(img.dataset.teamName||code||"football");
+    const seed=name||country||"football";
     let hash=0;
     for(let i=0;i<seed.length;i++){
       hash=((hash<<5)-hash+seed.charCodeAt(i))|0;
@@ -5023,13 +5032,41 @@ function batbotFallbackJerseySvg(img){
     c3="hsl("+((hue+190)%360)+",65%,24%)";
   }
 
-  fallback.classList.add("batbot-jersey-svg-fallback");
-  fallback.innerHTML=
-    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40" width="32" height="32" aria-hidden="true">'
+  const svg='<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40" aria-hidden="true">'
     +'<path d="M13 4 5 9 1 18 9 22 12 17 12 36 28 36 28 17 31 22 39 18 35 9 27 4 23 8 17 8Z" fill="'+c1+'" stroke="'+c3+'" stroke-width="1.4" stroke-linejoin="round"/>'
     +'<path d="M17 8H23V35H17Z" fill="'+c2+'"/>'
     +'<path d="M15 4Q20 13 25 4L23 8H17Z" fill="'+c3+'"/>'
     +'</svg>';
+
+  cache.set(key,svg);
+  if(cache.size>100){
+    const first=cache.keys().next().value;
+    cache.delete(first);
+  }
+  try{
+    localStorage.setItem(storageKey,svg);
+    const keys=[];
+    for(let i=0;i<localStorage.length;i++){
+      const k=localStorage.key(i);
+      if(k&&k.startsWith("batbotJerseySvg_v1_"))keys.push(k);
+    }
+    while(keys.length>100){
+      localStorage.removeItem(keys.shift());
+    }
+  }catch(_){}
+  return svg;
+}
+
+function batbotFallbackJerseySvg(img){
+  const wrapper=img&&img.parentElement;
+  const fallback=wrapper&&wrapper.querySelector(".batbot-team-crest-fallback");
+  if(!fallback)return false;
+
+  const code=String(img.dataset.countryCode||"").toUpperCase();
+  const national=wrapper.classList.contains("batbot-crest-national-flag")
+    ||wrapper.className.includes("batbot-crest-country-");
+  fallback.classList.add("batbot-jersey-svg-fallback");
+  fallback.innerHTML=batbotBuildJerseySvg(img.dataset.teamName||code,code,national);
   fallback.style.setProperty("display","flex","important");
   return true;
 }
@@ -5113,12 +5150,10 @@ function renderBatBotTeamFlag(value,teamName,countryCode,teamId,teamMetadata){
       +'<span class="batbot-team-crest-fallback" aria-hidden="true" style="display:none">'
       +escapeHtml(fallback)+'</span></span>';
   }
+  const jerseySvg=batbotBuildJerseySvg(teamName||code||"football",code,isNational);
   return '<span class="batbot-team-crest'+crestClass+'"'+teamFallbackStyle+' aria-label="'+escapeHtml(teamName||"Équipe")+'">'
-    +'<img src="/football-logos/__batbot_missing_team__.svg" alt="" loading="lazy"'
-    +' data-team-name="'+escapeHtml(teamName||"")+'" data-country-code="'+escapeHtml(code||"")+'"'
-    +' onerror="batbotHideTeamImage(this)">'
-    +'<span class="batbot-team-crest-fallback" aria-hidden="true" style="display:none">'
-    +escapeHtml(fallback)+'</span></span>';
+    +'<span class="batbot-team-crest-fallback batbot-jersey-svg-fallback" aria-hidden="true" style="display:flex">'
+    +jerseySvg+'</span></span>';
 }
 
 function renderBatBotAIResult(raw,modelData){
