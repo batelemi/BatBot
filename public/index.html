@@ -4982,16 +4982,16 @@ function batBotLocalCompetitionLogoUrl(name){
   return map[key] ? "/football-logos/" + map[key] : "";
 }
 
-function batbotBuildTeamCrestSvg(teamName,code,national){
+function batbotBuildJerseySvg(teamName,code,national){
   const name=String(teamName||"football");
   const country=String(code||"").toUpperCase();
   const key=(national?"national:":"club:")+(national?country:name.trim().toLowerCase());
 
-  window.batBotTeamCrestSvgCache=window.batBotTeamCrestSvgCache||new Map();
-  const cache=window.batBotTeamCrestSvgCache;
+  window.batBotJerseySvgCache=window.batBotJerseySvgCache||new Map();
+  const cache=window.batBotJerseySvgCache;
   if(cache.has(key))return cache.get(key);
 
-  const storageKey="batbotTeamCrestSvg_v2_"+key;
+  const storageKey="batbotJerseySvg_v1_"+key;
   try{
     const saved=localStorage.getItem(storageKey);
     if(saved&&saved.startsWith("<svg")){
@@ -5017,67 +5017,25 @@ function batbotBuildTeamCrestSvg(teamName,code,national){
     JP:["#FFFFFF","#BC002D","#FFFFFF"]
   };
 
-  const clubColorRules=[
-    ["arsenal",["#EF0107","#FFFFFF","#063672"]],
-    ["chelsea",["#034694","#FFFFFF","#DBA111"]],
-    ["manchester city",["#6CABDD","#FFFFFF","#1C2C5B"]],
-    ["man city",["#6CABDD","#FFFFFF","#1C2C5B"]],
-    ["manchester united",["#DA291C","#FBE122","#000000"]],
-    ["man united",["#DA291C","#FBE122","#000000"]],
-    ["juventus",["#000000","#FFFFFF","#D6B46A"]],
-    ["real madrid",["#FFFFFF","#FEBE10","#00529F"]],
-    ["barcelona",["#A50044","#004D98","#EDBB00"]],
-    ["bayern",["#DC052D","#FFFFFF","#0066B2"]],
-    ["borussia dortmund",["#FDE100","#000000","#FFFFFF"]],
-    ["liverpool",["#C8102E","#FFFFFF","#00B2A9"]],
-    ["paris saint-germain",["#004170","#FFFFFF","#DA291C"]],
-    ["psg",["#004170","#FFFFFF","#DA291C"]],
-    ["inter milan",["#0068A8","#000000","#FFFFFF"]],
-    ["inter",["#0068A8","#000000","#FFFFFF"]],
-    ["ac milan",["#FB090B","#000000","#FFFFFF"]],
-    ["ajax",["#D2122E","#FFFFFF","#000000"]],
-    ["benfica",["#E83030","#FFFFFF","#006633"]],
-    ["sporting",["#008C4A","#FFFFFF","#006633"]],
-    ["al ahli",["#008B4B","#FFFFFF","#006B3C"]],
-    ["al shabab",["#FFFFFF","#006B3C","#000000"]],
-    ["al fateh",["#00529B","#F4C542","#FFFFFF"]],
-    ["al khaleej",["#008B4B","#F4C542","#FFFFFF"]]
-  ];
-
-  let colors=national?countryColors[country]:null;
-  if(!colors&&!national){
-    const normalized=name.toLowerCase();
-    for(const rule of clubColorRules){
-      if(normalized.includes(rule[0])){
-        colors=rule[1];
-        break;
-      }
-    }
-  }
-
-  if(!colors){
+  let c1,c2,c3;
+  if(national&&countryColors[country]){
+    [c1,c2,c3]=countryColors[country];
+  }else{
     const seed=name||country||"football";
     let hash=0;
     for(let i=0;i<seed.length;i++){
       hash=((hash<<5)-hash+seed.charCodeAt(i))|0;
     }
     const hue=Math.abs(hash)%360;
-    colors=[
-      "hsl("+hue+",78%,43%)",
-      "hsl("+((hue+38)%360)+",76%,70%)",
-      "hsl("+((hue+190)%360)+",65%,24%)"
-    ];
+    c1="hsl("+hue+",78%,43%)";
+    c2="hsl("+((hue+38)%360)+",76%,70%)";
+    c3="hsl("+((hue+190)%360)+",65%,24%)";
   }
 
-  const c1=colors[0],c2=colors[1],c3=colors[2];
   const svg='<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40" aria-hidden="true">'
-    +'<path d="M7 4H33L37 12 33 27 20 37 7 27 3 12Z" fill="'+c1+'" stroke="'+c3+'" stroke-width="1.8" stroke-linejoin="round"/>'
-    +'<path d="M14 5H26L28 25 20 32 12 25Z" fill="'+c2+'" opacity=".96"/>'
-    +'<path d="M7 11H33L31.5 16H8.5Z" fill="'+c3+'"/>'
-    +'<circle cx="20" cy="21" r="6.2" fill="'+c1+'" stroke="'+c3+'" stroke-width="1.4"/>'
-    +'<path d="M20 16.8 22.4 18.5 21.5 21.3 18.5 21.3 17.6 18.5Z" fill="'+c2+'"/>'
-    +'<path d="M20 16.8V14.8M22.4 18.5 25 17.5M21.5 21.3 23 24M18.5 21.3 17 24M17.6 18.5 15 17.5" stroke="'+c3+'" stroke-width="1.1" stroke-linecap="round"/>'
-    +'<path d="M10 27 20 34 30 27" fill="none" stroke="'+c3+'" stroke-width="1.2" stroke-linejoin="round"/>'
+    +'<path d="M13 4 5 9 1 18 9 22 12 17 12 36 28 36 28 17 31 22 39 18 35 9 27 4 23 8 17 8Z" fill="'+c1+'" stroke="'+c3+'" stroke-width="1.4" stroke-linejoin="round"/>'
+    +'<path d="M17 8H23V35H17Z" fill="'+c2+'"/>'
+    +'<path d="M15 4Q20 13 25 4L23 8H17Z" fill="'+c3+'"/>'
     +'</svg>';
 
   cache.set(key,svg);
@@ -5085,19 +5043,20 @@ function batbotBuildTeamCrestSvg(teamName,code,national){
     const first=cache.keys().next().value;
     cache.delete(first);
   }
-
   try{
     localStorage.setItem(storageKey,svg);
     const keys=[];
     for(let i=0;i<localStorage.length;i++){
       const k=localStorage.key(i);
-      if(k&&k.startsWith("batbotTeamCrestSvg_v2_"))keys.push(k);
+      if(k&&k.startsWith("batbotJerseySvg_v1_"))keys.push(k);
     }
-    while(keys.length>100)localStorage.removeItem(keys.shift());
+    while(keys.length>100){
+      localStorage.removeItem(keys.shift());
+    }
   }catch(_){}
-
   return svg;
 }
+
 function batbotFallbackJerseySvg(img){
   const wrapper=img&&img.parentElement;
   const fallback=wrapper&&wrapper.querySelector(".batbot-team-crest-fallback");
@@ -5107,7 +5066,7 @@ function batbotFallbackJerseySvg(img){
   const national=wrapper.classList.contains("batbot-crest-national-flag")
     ||wrapper.className.includes("batbot-crest-country-");
   fallback.classList.add("batbot-jersey-svg-fallback");
-  fallback.innerHTML=batbotBuildTeamCrestSvg(img.dataset.teamName||code,code,national);
+  fallback.innerHTML=batbotBuildJerseySvg(img.dataset.teamName||code,code,national);
   fallback.style.setProperty("display","flex","important");
   return true;
 }
@@ -5191,7 +5150,7 @@ function renderBatBotTeamFlag(value,teamName,countryCode,teamId,teamMetadata){
       +'<span class="batbot-team-crest-fallback" aria-hidden="true" style="display:none">'
       +escapeHtml(fallback)+'</span></span>';
   }
-  const jerseySvg=batbotBuildTeamCrestSvg(teamName||code||"football",code,isNational);
+  const jerseySvg=batbotBuildJerseySvg(teamName||code||"football",code,isNational);
   return '<span class="batbot-team-crest'+crestClass+'"'+teamFallbackStyle+' aria-label="'+escapeHtml(teamName||"Équipe")+'">'
     +'<span class="batbot-team-crest-fallback batbot-jersey-svg-fallback" aria-hidden="true" style="display:flex">'
     +jerseySvg+'</span></span>';
@@ -6044,7 +6003,7 @@ function renderFootballFixtures(fixtures,checkedDate){
     const country=translateFootballCountry(league.country||league.area||"");
     const leagueTitle=(country?country+" · ":"")+translateFootballCompetition(league.name||"Compétition");
     const cardClass=live?' batbot-match-live-pitch':finished?' batbot-match-finished':(!blocked&&isAnalyzableFixture(item)?' batbot-match-upcoming':'');
-    return '<div class="match-card'+cardClass+'">'+(live?renderBatBotLivePitchBackground():'')+'<div class="batbot-fixture-league"><span class="batbot-fixture-league-name">'+competitionEmblem+escapeHtml(leagueTitle)+'</span><span>'+escapeHtml(date)+'</span></div><div class="batbot-fixture-teams"><div class="batbot-fixture-team">'+homeBadge+'<span class="batbot-team-label">'+escapeHtml(home)+'</span></div><span class="batbot-fixture-vs">VS</span><div class="batbot-fixture-team">'+awayBadge+'<span class="batbot-team-label">'+escapeHtml(away)+'</span></div></div><div class="batbot-fixture-meta"><span class="batbot-fixture-status">'+escapeHtml(status)+'</span>'+(score?'<strong>'+escapeHtml(score)+'</strong>':"")+'</div>'+action+'</div>';
+    return '<div class="match-card'+cardClass+'">'+(live?renderBatBotLivePitchBackground():'')+'<div class="batbot-fixture-league"><span class="batbot-fixture-league-name">'+competitionEmblem+escapeHtml(leagueTitle)+'</span><span>'+escapeHtml(date)+'</span></div><div class="batbot-fixture-teams"><div class="batbot-fixture-team">'+homeBadge+'<span class="batbot-team-label">'+renderBatBotTeamKit(homeTeam.name||home)+escapeHtml(home)+'</span></div><span class="batbot-fixture-vs">VS</span><div class="batbot-fixture-team">'+awayBadge+'<span class="batbot-team-label">'+renderBatBotTeamKit(awayTeam.name||away)+escapeHtml(away)+'</span></div></div><div class="batbot-fixture-meta"><span class="batbot-fixture-status">'+escapeHtml(status)+'</span>'+(score?'<strong>'+escapeHtml(score)+'</strong>':"")+'</div>'+action+'</div>';
   }).join("")+(fixtures.length>visibleCount?'<button type="button" class="btn secondary" id="batbotShowMoreFixtures" style="width:100%;margin-top:10px">Voir plus de matchs · '+(fixtures.length-visibleCount)+' restants</button>':"");
   const moreButton=box.querySelector("#batbotShowMoreFixtures");if(moreButton)moreButton.addEventListener("click",function(){window.batBotVisibleFixtureCount=visibleCount+20;if(window.batBotLastRenderedMode==="daily")window.batBotDailyVisibleFixtureCount=window.batBotVisibleFixtureCount;renderFootballFixtures(fixtures,checkedDate);});
   box.querySelectorAll("[data-batbot-fixture-index]").forEach(function(button){button.addEventListener("click",function(){const item=fixtures[Number(button.getAttribute("data-batbot-fixture-index"))];if(!item)return;if(isFinishedFixture(item))return showFinishedFootballMatch(item);if(!isAnalyzableFixture(item))return showToast("Ce match n’est pas disponible pour l’analyse.","error"); analyzeFootballMatch(item?.teams?.home?.name||"",item?.teams?.away?.name||"",item?.teams?.home?.id,item?.teams?.away?.id,item);});});
@@ -6090,7 +6049,7 @@ function renderBatBotLeagueFixtures(fixtures){
     const awayId=awayTeam.id??awayTeam.team_id??awayTeam.teamId??null;
     const homeBadge=renderBatBotTeamFlag(homeLogo,homeTeam.name||home,homeCountry,homeId,homeTeam);
     const awayBadge=renderBatBotTeamFlag(awayLogo,awayTeam.name||away,awayCountry,awayId,awayTeam);
-    return '<article class="batbot-league-match"><div class="batbot-league-match-teams"><span>'+homeBadge+' <span class="batbot-team-label">'+escapeHtml(home)+'</span></span><b>VS</b><span>'+awayBadge+' <span class="batbot-team-label">'+escapeHtml(away)+'</span></span></div><div class="batbot-league-match-meta">'+escapeHtml(date)+' · '+escapeHtml(statusText)+'</div>'+action+'</article>';
+    return '<article class="batbot-league-match"><div class="batbot-league-match-teams"><span>'+homeBadge+' <span class="batbot-team-label">'+renderBatBotTeamKit(homeTeam.name||home)+escapeHtml(home)+'</span></span><b>VS</b><span>'+awayBadge+' <span class="batbot-team-label">'+renderBatBotTeamKit(awayTeam.name||away)+escapeHtml(away)+'</span></span></div><div class="batbot-league-match-meta">'+escapeHtml(date)+' · '+escapeHtml(statusText)+'</div>'+action+'</article>';
   }).join("");
   list.innerHTML='<button type="button" class="btn secondary" id="batbotLeagueBack">← Tous les championnats</button><div class="batbot-league-group-title">'+(renderBatBotCompetitionEmblem(group.logo,group.name,true)||'🏆')+' <span>'+escapeHtml(translateFootballCompetition(group.name))+'</span></div>'+rows;
   const back=list.querySelector('#batbotLeagueBack');if(back)back.addEventListener('click',function(){window.batBotSelectedLeagueKey="";renderBatBotLeagueFixtures(all);});
