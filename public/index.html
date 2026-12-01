@@ -4847,6 +4847,18 @@ function footballCountryCodeForTeam(name){
   return map[key]||"";
 }
 
+function footballNationalFlagAssetForTeam(name){
+  let key=batBotNormalizeLogoName(name);
+  key=key.replace(/\s+(women|woman|female|men|man|male|ladies|girls|boys|u\d{2})$/i,"").trim();
+  const flags={
+    "england":"gb-eng.svg",
+    "scotland":"gb-sct.svg",
+    "wales":"gb-wls.svg",
+    "northern ireland":"gb-nir.svg"
+  };
+  return flags[key]||"";
+}
+
 function renderBatBotTeamKit(teamName){
   let key=String(teamName||"")
     .normalize("NFD")
@@ -5121,6 +5133,17 @@ function renderBatBotTeamFlag(value,teamName,countryCode,teamId,teamMetadata){
     ? String.fromCodePoint(...[...code].map(ch=>127397+ch.charCodeAt(0))) : "";
   const initials=String(teamName||"").trim().split(/\s+/).filter(Boolean)
     .slice(0,2).map(part=>part[0]).join("").toUpperCase();
+  const nationalFlagAsset=footballNationalFlagAssetForTeam(teamName);
+  if(nationalFlagAsset&&!typeIsClub){
+    const nationFallback={
+      "gb-eng.svg":"ENG",
+      "gb-sct.svg":"SCO",
+      "gb-wls.svg":"WAL",
+      "gb-nir.svg":"NIR"
+    }[nationalFlagAsset]||initials||"⚽";
+    const flagUrl="/football-logos/flags/"+nationalFlagAsset;
+    return '<span class="batbot-team-crest batbot-crest-national-flag" aria-label="'+escapeHtml(teamName||"")+'"><img src="'+flagUrl+'" alt="Drapeau '+escapeHtml(teamName||"")+'" loading="lazy" data-country-code="'+nationalFlagAsset.replace(".svg","")+'" onerror="batbotHideTeamImage(this)"><span class="batbot-team-crest-fallback" aria-hidden="true" style="display:none">'+escapeHtml(nationFallback)+'</span></span>';
+  }
   const fallback=countryFlag||initials||"⚽";
   const countryClass=isNational&&/^[A-Z]{2}$/.test(code)?" batbot-crest-country-"+code.toLowerCase():"";
   // Les sélections nationales utilisent les drapeaux SVG locaux (sans appel API).
