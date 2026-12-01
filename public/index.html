@@ -1118,6 +1118,27 @@ button .batbot-ui-icon,.btn .batbot-ui-icon{margin-right:.28em}
   letter-spacing:-.5px;
   text-shadow:0 1px 2px rgba(0,0,0,.22);
 }
+/* Drapeau emoji de secours : cadre rectangulaire propre */
+.batbot-team-crest.batbot-crest-emoji-flag{
+  border-radius:9px!important;
+  background:#FFFFFF!important;
+  border:1px solid rgba(255,255,255,.22);
+  box-shadow:0 2px 5px rgba(0,0,0,.18);
+}
+.batbot-team-crest.batbot-crest-emoji-flag .batbot-team-crest-fallback{
+  width:100%!important;
+  height:100%!important;
+  border-radius:8px!important;
+  display:flex!important;
+  align-items:center!important;
+  justify-content:center!important;
+  background:#FFFFFF!important;
+  color:inherit!important;
+  font-size:31px!important;
+  line-height:1!important;
+  letter-spacing:0!important;
+  text-shadow:none!important;
+}
 /* Maillot SVG de secours : fond uniforme et rendu centré */
 .batbot-team-crest-fallback.batbot-jersey-svg-fallback{
   background:#10243A!important;
@@ -5074,6 +5095,9 @@ function batbotFallbackJerseySvg(img){
 function batbotHideTeamImage(img){
   img.onerror=null;
   img.style.setProperty("display","none","important");
+  if(img.dataset.flagEmojiFallback==="true"&&img.parentElement){
+    img.parentElement.classList.add("batbot-crest-emoji-flag");
+  }
   if(img.nextElementSibling){
     img.nextElementSibling.style.setProperty("display","flex","important");
   }
@@ -5145,11 +5169,11 @@ function renderBatBotTeamFlag(value,teamName,countryCode,teamId,teamMetadata){
       +'" alt="'+escapeHtml(teamName||"")+'" loading="lazy"'
       +' data-team-name="'+escapeHtml(teamName||"")+'" data-team-country="'+escapeHtml(meta.country||"")+'"'
       +(looksLikeImage?' data-remote-fallback="'+escapeHtml(/^\/\//.test(raw)?"https:"+raw:raw)+'"':'')
-      +' onerror="batbotLocalTeamImageFallback(this)">'
+      +(countryFlag?' data-flag-emoji-fallback="true"':'')+' onerror="batbotLocalTeamImageFallback(this)">'
       +'<span class="batbot-team-crest-fallback" aria-hidden="true" style="display:none">'
       +escapeHtml(fallback)+'</span></span>';
   }
-  return '<span class="batbot-team-crest'+crestClass+'"'+teamFallbackStyle+' aria-label="'+escapeHtml(teamName||"Équipe")+'">'
+  return '<span class="batbot-team-crest'+crestClass+(countryFlag?" batbot-crest-emoji-flag":"")+'"'+teamFallbackStyle+' aria-label="'+escapeHtml(teamName||"Équipe")+'">'
       +'<span class="batbot-team-crest-fallback" aria-hidden="true" style="display:flex">'
       +escapeHtml(fallback)+'</span></span>';
 }
