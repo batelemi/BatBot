@@ -9880,7 +9880,7 @@ document.getElementById('headerNotificationsButton')?.addEventListener('click',f
           const home=escapeHtml(translateFootballTeamName(homeValue));
           const away=escapeHtml(translateFootballTeamName(awayValue));
           const league=escapeHtml(translateFootballCompetition(pick.league?.name||'Compétition'));
-          const market=escapeHtml(pick.market?.name||pick.market?.code||'Pronostic');
+          const market=escapeHtml(translateFootballSelectionName(pick.market?.name||pick.market?.code||'Pronostic'));
 
           const probability=Number(pick.market?.probability);
           const probabilityLabel=Number.isFinite(probability)?Math.round(probability)+' %':'—';
