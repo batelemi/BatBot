@@ -9443,13 +9443,13 @@ document.addEventListener("keydown",function(event){
           '1':'Victoire domicile','X':'Match nul','2':'Victoire extérieur',
           '1X':'Double chance 1X','X2':'Double chance X2','12':'Double chance 12',
           'OVER15':'Plus de 1,5 but','OVER25':'Plus de 2,5 buts',
-          'OVER35':'Plus de 3,5 buts','UNDER25':'Moins de 2,5 buts',
+          'OVER35':'Plus de 3,5 buts','UNDER15':'Moins de 1,5 but','UNDER25':'Moins de 2,5 buts',
           'UNDER35':'Moins de 3,5 buts','BTTS_YES':'Les deux équipes marquent : oui',
           'BTTS_NO':'Les deux équipes marquent : non'
         };
         const pickLabel=marketLabels[row.main_pick]||translateFootballSelectionName(row.main_pick)||'Pronostic principal';
         const marketShortLabel={
-          'OVER15':'+1,5','OVER25':'+2,5','OVER35':'+3,5',
+          'OVER15':'+1,5','OVER25':'+2,5','OVER35':'+3,5','UNDER15':'-1,5',
           'UNDER25':'-2,5','UNDER35':'-3,5',
           'BTTS_YES':'BTTS OUI','BTTS_NO':'BTTS NON'
         }[row.main_pick]||row.main_pick||'—';
