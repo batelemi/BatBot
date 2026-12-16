@@ -85,7 +85,8 @@ async function initializeAdminLoginAttempts() {
 const {
   analyzeSportApiMatches,
   initializeSportApiTeamHistoryCache,
-  addAnalysisEligibilityToFixtures
+  addAnalysisEligibilityToFixtures,
+  setSportApiFixtureDetailsCache
 } = require("./algorithms/sportapi-odds-service");
 const { fetchFixtures: fetchSportApiFixtures } = require("./algorithms/sportapi-fixtures-service");
 const { initializeSportApiQuota } = require("./algorithms/sportapi-quota");
@@ -110,6 +111,7 @@ const sportApiFixtureDetailsCache = createFixtureDetailsCache({
   fetchDetails: (fixtureId, apiKey) =>
     sportApiFixtureDetailsService.fetchFixtureDetails(fixtureId, apiKey)
 });
+setSportApiFixtureDetailsCache(sportApiFixtureDetailsCache);
 
 
 

@@ -9,6 +9,14 @@ const HISTORY_LIMIT = 12;
 const { createTeamHistoryCache } = require('./sportapi-team-history-cache');
 
 let teamHistoryCache = null;
+let fixtureDetailsCache = null;
+
+function setSportApiFixtureDetailsCache(cache) {
+  if (!cache || typeof cache.getFreshCachedFixtureDetails !== 'function') {
+    throw new TypeError('Cache des détails SportAPI invalide.');
+  }
+  fixtureDetailsCache = cache;
+}
 
 async function initializeSportApiTeamHistoryCache(pool) {
   teamHistoryCache = createTeamHistoryCache({
@@ -111,7 +119,21 @@ function collectTeamStats(matches, teamId, teamName) {
     }
 
     const date = Date.parse(match?.kickoff_utc || match?.datetime || match?.date || match?.time || match?.fixture?.date || 0);
-    valid.push({ side, homeScore, awayScore, date: Number.isFinite(date) ? date : 0 });
+    const fixtureId = [
+      match?.id,
+      match?.fixture_id,
+      match?.fixture?.id
+    ].find(value =>
+      value !== null && value !== undefined && String(value).trim() !== ''
+    );
+
+    valid.push({
+      side,
+      homeScore,
+      awayScore,
+      fixtureId: fixtureId === undefined ? null : String(fixtureId),
+      date: Number.isFinite(date) ? date : 0
+    });
   }
 
   valid.sort((a, b) => b.date - a.date);
@@ -128,7 +150,16 @@ function collectTeamStats(matches, teamId, teamName) {
     homeGoalsAgainst: 0,
     awayMatches: 0,
     awayGoalsFor: 0,
-    awayGoalsAgainst: 0
+    awayGoalsAgainst: 0,
+    historyFixtures: recent
+      .filter(item => item.fixtureId !== null)
+      .map(item => ({
+        fixtureId: item.fixtureId,
+        side: item.side,
+        homeScore: item.homeScore,
+        awayScore: item.awayScore,
+        date: item.date
+      }))
   };
 
   for (const item of recent) {
@@ -152,6 +183,56 @@ function collectTeamStats(matches, teamId, teamName) {
   }
 
   return stats;
+}
+
+async function loadCachedHistoricalDetails(teamStats) {
+  if (!fixtureDetailsCache) return [];
+
+  const history = Array.isArray(teamStats?.historyFixtures)
+    ? teamStats.historyFixtures
+    : [];
+
+  const uniqueFixtures = [
+    ...new Map(
+      history
+        .filter(item => item?.fixtureId)
+        .map(item => [String(item.fixtureId), item])
+    ).values()
+  ];
+
+  const results = await Promise.all(
+    uniqueFixtures.map(async item => {
+      try {
+        const details = await fixtureDetailsCache
+          .getFreshCachedFixtureDetails(item.fixtureId);
+
+        if (!details) return null;
+
+        return {
+          fixtureId: item.fixtureId,
+          side: item.side,
+          homeScore: item.homeScore,
+          awayScore: item.awayScore,
+          fixture: details.fixture,
+          statistics: details.availability?.statistics === true
+            ? details.statistics
+            : null,
+          events: details.availability?.events === true
+            ? details.events
+            : null,
+          availability: details.availability
+        };
+      } catch (error) {
+        console.warn(
+          `BATBOT : lecture du cache historique ${item.fixtureId} impossible :`,
+          error.message
+        );
+        return null;
+      }
+    })
+  );
+
+  return results.filter(Boolean);
 }
 
 async function addAnalysisEligibilityToFixtures(fixtures) {
@@ -285,7 +366,37 @@ function makeModel(odds, homeStats, awayStats, homeName, awayName) {
       name: `Score exact ${item.score}`,
       probability: item.probability,
       group: 'exact-score'
-    }))
+    })),
+    ...Object.entries(odds.extendedMarkets || {}).flatMap(([market, lines]) => {
+      const names = {
+        firstHalfGoals: 'Buts première mi-temps',
+        secondHalfGoals: 'Buts deuxième mi-temps',
+        shots: 'Tirs',
+        shotsOnTarget: 'Tirs cadrés',
+        shotsOffTarget: 'Tirs non cadrés',
+        passAccuracy: 'Précision des passes',
+        tackleSuccess: 'Réussite des tacles',
+        eventGoals: 'Buts selon les événements',
+        assists: 'Passes décisives',
+        redCards: 'Cartons rouges',
+        fouls: 'Fautes',
+        passes: 'Passes',
+        tackles: 'Tacles',
+        saves: 'Arrêts',
+        yellowCards: 'Cartons jaunes'
+      };
+
+      return Object.entries(lines || {}).map(([line, value]) => {
+        const direction = line.startsWith('over') ? 'OVER' : 'UNDER';
+        const threshold = line.replace(/^over|^under/, '');
+        return {
+          code: `${market.toUpperCase()}_${direction}${threshold}`,
+          name: `${names[market] || market} ${direction === 'OVER' ? 'plus de' : 'moins de'} ${Number(threshold) / 10}`,
+          probability: value?.probability,
+          group: 'extended'
+        };
+      });
+    })
   ];
 
   const options = definitions
@@ -313,16 +424,14 @@ function makeModel(odds, homeStats, awayStats, homeName, awayName) {
     });
 
   const eligible = options.filter(item =>
-    item.probability >= MIN_RECOMMENDATION_PROBABILITY &&
-    item.probability <= 85 &&
-    ['result', 'double', 'goals', 'home-goals', 'away-goals', 'btts'].includes(item.group)
+    item.probability > 0 &&
+    item.theoreticalOdds !== null &&
+    item.theoreticalOdds >= 1.20
   );
 
   const best = eligible.reduce((current, item) => {
     if (!current) return item;
-    const currentDistance = Math.abs(current.probability - 70);
-    const itemDistance = Math.abs(item.probability - 70);
-    return itemDistance < currentDistance ? item : current;
+    return item.theoreticalOdds < current.theoreticalOdds ? item : current;
   }, null);
 
   return {
@@ -332,13 +441,14 @@ function makeModel(odds, homeStats, awayStats, homeName, awayName) {
     recommendation: best?.name || 'Aucun marché suffisamment fiable',
     recommendationCode: best?.code || null,
     reason: best
-      ? `Le marché ${best.name} a été retenu parmi les marchés pertinents dont la probabilité se situe entre ${MIN_RECOMMENDATION_PROBABILITY} % et 85 %. Analyse Poisson v3 fondée sur l’historique terminé de SportAPI.ai pour ${homeName} à domicile et ${awayName} à l’extérieur.`
+      ? `Le marché ${best.name} a été retenu parmi les marchés admissibles dont la cote théorique est supérieure ou égale à 1,20, sans plafond de cote. Analyse Poisson v3 fondée sur l’historique terminé de SportAPI.ai pour ${homeName} à domicile et ${awayName} à l’extérieur.`
       : `Aucun marché pertinent n’atteint les critères de sélection. Aucun pronostic principal n’est recommandé.`,
     probabilities,
     options,
     expected_goals: odds.expectedGoals,
     most_likely_score: odds.mostLikelyScore,
     markets: odds.markets,
+    extendedMarkets: odds.extendedMarkets,
     context: odds.context,
     data_quality: 'bonne'
   };
@@ -393,6 +503,15 @@ async function analyzeSportApiMatches(fixtures, options = {}) {
       ? historyResults[1].value : [];
     const homeStats = collectTeamStats(homeHistory, homeId, homeName);
     const awayStats = collectTeamStats(awayHistory, awayId, awayName);
+
+    const [homeDetails, awayDetails] = await Promise.all([
+      loadCachedHistoricalDetails(homeStats),
+      loadCachedHistoricalDetails(awayStats)
+    ]);
+
+    homeStats.historicalDetails = homeDetails;
+    awayStats.historicalDetails = awayDetails;
+
     const odds = calculateOdds({ home: homeStats, away: awayStats });
     const model = makeModel(odds, homeStats, awayStats, homeName, awayName);
     if (!odds?.sufficientData) {
@@ -439,9 +558,11 @@ async function analyzeSportApiMatches(fixtures, options = {}) {
 
 module.exports = {
   analyzeSportApiMatches,
+  setSportApiFixtureDetailsCache,
   initializeSportApiTeamHistoryCache,
   addAnalysisEligibilityToFixtures,
   collectTeamStats,
+  loadCachedHistoricalDetails,
   isFinishedMatch,
   extractHistoryMatches,
   readScore,

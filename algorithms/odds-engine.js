@@ -896,6 +896,246 @@ function formatMarket(
 // MOTEUR PRINCIPAL
 // ============================================================
 
+
+// ============================================================
+// MARCHÉS COMPLÉMENTAIRES — HISTORIQUES SPORTAPI
+// ============================================================
+
+function getHistoricalSideValue(item, key) {
+  const side = item?.side;
+  if (!['home', 'away'].includes(side)) return null;
+
+  const value = item?.statistics?.[side]?.[key];
+  if (value === null || value === undefined || value === '') return null;
+
+  const number = Number(value);
+  return Number.isFinite(number) && number >= 0 ? number : null;
+}
+
+function averageHistoricalValues(details, getter) {
+  const values = details
+    .map(getter)
+    .filter(value => Number.isFinite(value) && value >= 0);
+
+  if (values.length < MIN_MATCHES) return null;
+  return values.reduce((sum, value) => sum + value, 0) / values.length;
+}
+
+function poissonTotalMarkets(lambda, lines) {
+  if (!Number.isFinite(lambda) || lambda < 0) return {};
+
+  const result = {};
+
+  for (const line of lines) {
+    const minimum = Math.ceil(line);
+    let cumulative = 0;
+
+    for (let count = 0; count < minimum; count += 1) {
+      cumulative += poissonProbability(lambda, count);
+    }
+
+    const suffix = String(line).replace('.', '');
+    result[`over${suffix}`] = formatMarket(Math.max(0, Math.min(1, 1 - cumulative)));
+    result[`under${suffix}`] = formatMarket(Math.max(0, Math.min(1, cumulative)));
+  }
+
+  return result;
+}
+
+function getHistoricalHalfGoals(details, period) {
+  return averageHistoricalValues(details, item => {
+    const fixture = item?.fixture;
+    if (!fixture || typeof fixture !== 'object') return null;
+
+    const htHome = Number(fixture.ht_home);
+    const htAway = Number(fixture.ht_away);
+    const ftHome = Number(fixture.home_score ?? item.homeScore);
+    const ftAway = Number(fixture.away_score ?? item.awayScore);
+
+    if (![htHome, htAway, ftHome, ftAway].every(Number.isFinite)) return null;
+    if (htHome < 0 || htAway < 0 || ftHome < htHome || ftAway < htAway) return null;
+
+    if (period === 'first') return htHome + htAway;
+    return (ftHome - htHome) + (ftAway - htAway);
+  });
+}
+
+
+function empiricalTotalMarkets(homeValues, awayValues, lines) {
+  if (homeValues.length < MIN_MATCHES || awayValues.length < MIN_MATCHES) return {};
+
+  const totals = [];
+  for (const homeValue of homeValues) {
+    for (const awayValue of awayValues) {
+      if (Number.isFinite(homeValue) && Number.isFinite(awayValue)) {
+        totals.push(homeValue + awayValue);
+      }
+    }
+  }
+
+  if (totals.length === 0) return {};
+
+  const result = {};
+  for (const line of lines) {
+    const overCount = totals.filter(value => value > line).length;
+    const underCount = totals.filter(value => value < line).length;
+    const suffix = String(line).replace('.', '');
+
+    result[`over${suffix}`] = formatMarket(overCount / totals.length);
+    result[`under${suffix}`] = formatMarket(underCount / totals.length);
+  }
+
+  return result;
+}
+
+function getHistoricalTeamHalfGoals(details, period) {
+  return details.map(item => {
+    const fixture = item?.fixture;
+    if (!fixture || !['home', 'away'].includes(item.side)) return null;
+
+    const htHome = Number(fixture.ht_home);
+    const htAway = Number(fixture.ht_away);
+    const ftHome = Number(fixture.home_score ?? item.homeScore);
+    const ftAway = Number(fixture.away_score ?? item.awayScore);
+
+    if (![htHome, htAway, ftHome, ftAway].every(Number.isFinite)) return null;
+    if (htHome < 0 || htAway < 0 || ftHome < htHome || ftAway < htAway) return null;
+
+    const isHome = item.side === 'home';
+    if (period === 'first') return isHome ? htHome : htAway;
+    return isHome ? ftHome - htHome : ftAway - htAway;
+  }).filter(value => Number.isFinite(value) && value >= 0);
+}
+
+function empiricalAverageMarkets(homeValues, awayValues, lines) {
+  if (homeValues.length < MIN_MATCHES || awayValues.length < MIN_MATCHES) return {};
+
+  const averages = [];
+  for (const homeValue of homeValues) {
+    for (const awayValue of awayValues) {
+      if (Number.isFinite(homeValue) && Number.isFinite(awayValue)) {
+        averages.push((homeValue + awayValue) / 2);
+      }
+    }
+  }
+
+  if (averages.length === 0) return {};
+
+  const result = {};
+  for (const line of lines) {
+    const overCount = averages.filter(value => value > line).length;
+    const underCount = averages.filter(value => value < line).length;
+    const suffix = String(line).replace('.', '');
+    result[`over${suffix}`] = formatMarket(overCount / averages.length);
+    result[`under${suffix}`] = formatMarket(underCount / averages.length);
+  }
+  return result;
+}
+
+function getHistoricalEventCounts(details, category) {
+  const seen = new Set();
+  const counts = [];
+
+  const matches = {
+    goals: new Set(['goal']),
+    assists: new Set(['assist']),
+    redCards: new Set(['red_card', 'red card', 'red-card'])
+  };
+
+  for (const item of details) {
+    const fixtureId = String(item?.fixtureId || '');
+    if (!fixtureId || seen.has(fixtureId) || item?.availability?.events !== true || !Array.isArray(item.events)) continue;
+    seen.add(fixtureId);
+
+    const count = item.events.filter(event =>
+      event?.team_side === item.side &&
+      matches[category]?.has(String(event?.event_type || '').trim().toLowerCase())
+    ).length;
+
+    counts.push(count);
+  }
+
+  return counts;
+}
+
+function calculateExtendedMarkets(home, away) {
+  const homeDetails = Array.isArray(home?.historicalDetails) ? home.historicalDetails : [];
+  const awayDetails = Array.isArray(away?.historicalDetails) ? away.historicalDetails : [];
+  const result = {};
+
+  for (const [period, label] of [
+    ['first', 'firstHalfGoals'],
+    ['second', 'secondHalfGoals']
+  ]) {
+    const homeValues = getHistoricalTeamHalfGoals(homeDetails, period);
+    const awayValues = getHistoricalTeamHalfGoals(awayDetails, period);
+
+    if (homeValues.length >= MIN_MATCHES && awayValues.length >= MIN_MATCHES) {
+      result[label] = empiricalTotalMarkets(homeValues, awayValues, [0.5, 1.5, 2.5, 3.5]);
+    }
+  }
+
+  const metrics = [
+    ['shots', 'shots', [15.5, 19.5, 23.5, 27.5, 31.5]],
+    ['shotsOnTarget', 'shots_on_target', [5.5, 7.5, 9.5, 11.5]],
+    ['shotsOffTarget', 'shots_off_target', [7.5, 9.5, 11.5, 13.5, 15.5]],
+    ['fouls', 'fouls', [19.5, 21.5, 23.5, 25.5, 27.5]],
+    ['passes', 'total_passes', [500.5, 600.5, 700.5, 800.5, 900.5]],
+    ['tackles', 'tackles', [19.5, 24.5, 29.5, 34.5]],
+    ['saves', 'saves', [3.5, 4.5, 5.5, 6.5, 7.5]],
+    ['yellowCards', 'yellow_cards', [1.5, 2.5, 3.5, 4.5, 5.5]]
+  ];
+
+  for (const [market, field, lines] of metrics) {
+    const homeValues = homeDetails
+      .map(item => getHistoricalSideValue(item, field))
+      .filter(value => Number.isFinite(value) && value >= 0);
+    const awayValues = awayDetails
+      .map(item => getHistoricalSideValue(item, field))
+      .filter(value => Number.isFinite(value) && value >= 0);
+
+    if (homeValues.length < MIN_MATCHES || awayValues.length < MIN_MATCHES) continue;
+
+    result[market] = empiricalTotalMarkets(homeValues, awayValues, lines);
+  }
+
+  const percentageMetrics = [
+    ['passAccuracy', 'pass_accuracy', [59.5, 64.5, 69.5, 74.5, 79.5, 84.5, 89.5]],
+    ['tackleSuccess', 'tackle_success', [39.5, 49.5, 59.5, 69.5, 79.5, 89.5]]
+  ];
+
+  for (const [market, field, lines] of percentageMetrics) {
+    const readPercentage = item => {
+      const raw = item?.statistics?.[item.side]?.[field];
+      if (raw === null || raw === undefined || raw === '') return null;
+      const value = Number(String(raw).replace('%', '').trim());
+      return Number.isFinite(value) && value >= 0 && value <= 100 ? value : null;
+    };
+
+    const homeValues = homeDetails.map(readPercentage).filter(Number.isFinite);
+    const awayValues = awayDetails.map(readPercentage).filter(Number.isFinite);
+
+    if (homeValues.length < MIN_MATCHES || awayValues.length < MIN_MATCHES) continue;
+    result[market] = empiricalAverageMarkets(homeValues, awayValues, lines);
+  }
+
+  const eventMarkets = [
+    ['eventGoals', 'goals', [0.5, 1.5, 2.5, 3.5]],
+    ['assists', 'assists', [0.5, 1.5, 2.5]],
+    ['redCards', 'redCards', [0.5, 1.5, 2.5]]
+  ];
+
+  for (const [market, category, lines] of eventMarkets) {
+    const homeValues = getHistoricalEventCounts(homeDetails, category);
+    const awayValues = getHistoricalEventCounts(awayDetails, category);
+
+    if (homeValues.length < MIN_MATCHES || awayValues.length < MIN_MATCHES) continue;
+    result[market] = empiricalTotalMarkets(homeValues, awayValues, lines);
+  }
+
+  return result;
+}
+
 function calculateOdds(
   input
 ) {
@@ -936,6 +1176,7 @@ function calculateOdds(
     calculateMarkets(
       matrix
     );
+  const extendedMarkets = calculateExtendedMarkets(home, away);
 
   const probabilities =
     normalize(
@@ -985,6 +1226,7 @@ function calculateOdds(
         )
     },
 
+    extendedMarkets,
     markets: {
       "1X": formatMarket(probabilities.home + probabilities.draw),
       "X2": formatMarket(probabilities.draw + probabilities.away),
