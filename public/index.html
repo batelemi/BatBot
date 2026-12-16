@@ -1399,6 +1399,32 @@ button.batbot-predict-btn *,
 #batbotSocialFooter .social-instagram {color:white;background:linear-gradient(135deg,#833AB4,#E1306C,#FCAF45);}
 #batbotSocialFooter .social-support {color:white;background:#168B72;}
 #batbotSocialFooter .social-groups {color:white;background:#5267D9;}
+
+/* ===== BATBOT PRO — Détails du match ===== */
+.batbot-fixture-details-modal{position:fixed;inset:0;z-index:100200;display:none;align-items:center;justify-content:center;padding:12px}
+.batbot-fixture-details-modal.open{display:flex}
+.batbot-fixture-details-backdrop{position:absolute;inset:0;background:rgba(0,8,18,.86);backdrop-filter:blur(5px)}
+.batbot-fixture-details-panel{position:relative;width:min(100%,680px);max-height:92vh;overflow-y:auto;background:#071A2D;color:#fff;border:1px solid rgba(255,255,255,.14);border-radius:18px;padding:20px;box-shadow:0 20px 70px rgba(0,0,0,.5)}
+.batbot-fixture-details-close{position:absolute;right:12px;top:10px;width:36px;height:36px;border:0;border-radius:50%;background:rgba(255,255,255,.12);color:#fff;font-size:25px;cursor:pointer}
+.batbot-fixture-details-header{display:flex;flex-direction:column;gap:4px;padding-right:40px;margin-bottom:18px}
+.batbot-fixture-details-header strong{color:#36D6A0;font-size:15px;letter-spacing:1px}
+.batbot-fixture-details-header span{font-size:19px;font-weight:800}
+.batbot-fixture-details-content{display:flex;flex-direction:column;gap:15px}
+.batbot-fixture-details-status{text-align:center;padding:24px 12px;color:#c4d2df;background:rgba(255,255,255,.06);border-radius:12px}
+.batbot-fixture-details-score,.batbot-fixture-details-section{background:rgba(255,255,255,.055);border:1px solid rgba(255,255,255,.09);border-radius:13px;padding:15px}
+.batbot-fixture-details-score{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:10px;text-align:center}
+.batbot-fixture-details-team{font-weight:700;font-size:14px;overflow-wrap:anywhere}
+.batbot-fixture-details-score-main{font-size:27px;font-weight:900;white-space:nowrap}
+.batbot-fixture-details-section h3{font-size:15px;margin:0 0 12px;color:#36D6A0}
+.batbot-fixture-details-stats{display:grid;grid-template-columns:1fr 1.2fr 1fr;gap:9px;align-items:center}
+.batbot-fixture-details-stat{font-size:13px;text-align:center;padding:7px 3px;border-bottom:1px solid rgba(255,255,255,.07);overflow-wrap:anywhere}
+.batbot-fixture-details-stat-label{color:#aebdca;font-size:11px}
+.batbot-fixture-details-events{display:flex;flex-direction:column;gap:9px}
+.batbot-fixture-details-event{display:grid;grid-template-columns:48px 1fr;gap:10px;align-items:start;padding:9px;background:rgba(255,255,255,.045);border-radius:9px;font-size:13px}
+.batbot-fixture-details-minute{color:#36D6A0;font-weight:800}
+.batbot-fixture-details-empty{color:#b9c6d2;font-size:13px;text-align:center;padding:12px}
+@media(max-width:520px){.batbot-fixture-details-modal{padding:7px}.batbot-fixture-details-panel{padding:16px 12px;border-radius:14px;max-height:94vh}.batbot-fixture-details-score{gap:5px;padding:12px 7px}.batbot-fixture-details-team{font-size:12px}.batbot-fixture-details-score-main{font-size:23px}.batbot-fixture-details-stat{font-size:12px}}
+
 </style>
 
 <style id="batbot-admin-navigation-style">
@@ -2532,7 +2558,21 @@ onclick="if(event.target===this)closeBatBotIconModals()">
   </div>
 </div>
 
-  <div id="batbotTicketModal" class="ai-ticket-modal" aria-hidden="true">
+  <div id="batbotFixtureDetailsModal" class="batbot-fixture-details-modal" aria-hidden="true">
+  <div class="batbot-fixture-details-backdrop" data-close-fixture-details="1"></div>
+  <section class="batbot-fixture-details-panel" role="dialog" aria-modal="true" aria-label="Détails du match">
+    <button type="button" class="batbot-fixture-details-close" data-close-fixture-details="1" aria-label="Fermer">×</button>
+    <div class="batbot-fixture-details-header">
+      <strong>BATBOT PRO</strong>
+      <span>DÉTAILS DU MATCH</span>
+    </div>
+    <div id="batbotFixtureDetailsContent">
+      <div class="professional-status">Sélectionnez un match pour afficher ses détails.</div>
+    </div>
+  </section>
+</div>
+
+<div id="batbotTicketModal" class="ai-ticket-modal" aria-hidden="true">
   <div class="ai-ticket-panel">
     <div class="ai-ticket-paper" id="batbotTicketPaper">
       <button type="button" class="ai-ticket-close" onclick="closeBatBotTicketModal()" aria-label="Fermer">×</button>
@@ -6023,6 +6063,171 @@ function renderBatBotLivePitchBackground(){
     '<i class="batbot-match-ball"></i></div></div>';
 }
 
+
+function closeBatBotFixtureDetails(){
+  const modal=document.getElementById("batbotFixtureDetailsModal");
+  if(!modal)return;
+  modal.classList.remove("open");
+  modal.setAttribute("aria-hidden","true");
+}
+
+function renderBatBotFixtureDetails(data,homeName,awayName){
+  const fixture=data.fixture||{};
+  const stats=data.statistics;
+  const events=Array.isArray(data.events)?data.events:[];
+  const availability=data.availability||{};
+  const number=value=>{
+    if(value===null||value===undefined||value==="")return null;
+    const n=Number(value);
+    return Number.isFinite(n)?n:null;
+  };
+  const score=(a,b)=>{
+    const x=number(a),y=number(b);
+    return x===null||y===null?"—":x+" – "+y;
+  };
+  const section=(title,body)=>
+    '<section class="batbot-fixture-details-section"><h3>'+title+'</h3>'+body+'</section>';
+
+  let html='<div class="batbot-fixture-details-content">';
+  html+='<div class="batbot-fixture-details-score">';
+  html+='<div class="batbot-fixture-details-team">'+escapeHtml(homeName)+'</div>';
+  html+='<div class="batbot-fixture-details-score-main">'+
+    escapeHtml(score(fixture.home_score,fixture.away_score))+'</div>';
+  html+='<div class="batbot-fixture-details-team">'+escapeHtml(awayName)+'</div>';
+  html+='</div>';
+
+  html+=section("Score à la mi-temps",
+    '<div class="batbot-fixture-details-empty">'+
+    escapeHtml(score(fixture.ht_home,fixture.ht_away))+'</div>');
+
+  if(availability.statistics&&stats&&stats.home&&stats.away){
+    const labels=[
+      ["shots","Tirs"],
+      ["shots_on_target","Tirs cadrés"],
+      ["shots_off_target","Tirs non cadrés"],
+      ["fouls","Fautes"],
+      ["total_passes","Passes"],
+      ["pass_accuracy","Précision des passes"],
+      ["tackles","Tacles"],
+      ["tackle_success","Tacles réussis"],
+      ["saves","Arrêts"],
+      ["yellow_cards","Cartons jaunes"]
+    ];
+    let rows="";
+    labels.forEach(([key,label])=>{
+      const h=number(stats.home[key]),a=number(stats.away[key]);
+      if(h===null&&a===null)return;
+      rows+='<div class="batbot-fixture-details-stat">'+
+        escapeHtml(h===null?"—":h)+'</div>'+
+        '<div class="batbot-fixture-details-stat batbot-fixture-details-stat-label">'+
+        escapeHtml(label)+'</div>'+
+        '<div class="batbot-fixture-details-stat">'+
+        escapeHtml(a===null?"—":a)+'</div>';
+    });
+    html+=section("Statistiques",
+      rows?'<div class="batbot-fixture-details-stats">'+rows+'</div>':
+      '<div class="batbot-fixture-details-empty">Aucune statistique chiffrée disponible.</div>');
+  }else{
+    html+=section("Statistiques",
+      '<div class="batbot-fixture-details-empty">Les statistiques de ce match ne sont pas disponibles auprès du fournisseur.</div>');
+  }
+
+  if(availability.events&&events.length){
+    const eventRows=events.map(event=>{
+      const side=event.team_side==="home"?homeName:
+        event.team_side==="away"?awayName:"Équipe";
+      const type=String(event.event_type||"Événement").replace(/[_-]+/g," ");
+      const details=[type,event.player_name,side,event.extra_info]
+        .filter(value=>value!==null&&value!==undefined&&String(value).trim()!=="")
+        .map(value=>escapeHtml(value)).join(" · ");
+      return '<div class="batbot-fixture-details-event">'+
+        '<span class="batbot-fixture-details-minute">'+
+        escapeHtml(event.minute||"—")+'</span><span>'+details+'</span></div>';
+    }).join("");
+    html+=section("Événements du match",
+      '<div class="batbot-fixture-details-events">'+eventRows+'</div>');
+  }else{
+    html+=section("Événements du match",
+      '<div class="batbot-fixture-details-empty">'+
+      (availability.events?
+        "Aucun événement enregistré pour le moment.":
+        "Les événements de ce match ne sont pas disponibles.")+
+      '</div>');
+  }
+
+  html+='</div>';
+  return html;
+}
+
+async function openBatBotFixtureDetails(item,button){
+  const modal=document.getElementById("batbotFixtureDetailsModal");
+  const content=document.getElementById("batbotFixtureDetailsContent");
+  if(!modal||!content)return;
+
+  const fixtureId=String(item?.fixture?.id??"").trim();
+  if(!/^\d+$/.test(fixtureId)){
+    showToast("Identifiant du match indisponible.","error");
+    return;
+  }
+  if(button&&button.dataset.loading==="1")return;
+
+  const home=translateFootballTeamName(
+    item?.teams?.home?.display_name||item?.teams?.home?.name||"Équipe 1");
+  const away=translateFootballTeamName(
+    item?.teams?.away?.display_name||item?.teams?.away?.name||"Équipe 2");
+
+  modal.classList.add("open");
+  modal.setAttribute("aria-hidden","false");
+  content.innerHTML='<div class="batbot-fixture-details-status">Chargement des détails du match…</div>';
+
+  if(button){
+    button.dataset.loading="1";
+    button.disabled=true;
+  }
+
+  try{
+    const response=await fetch(
+      "/api/football/fixtures/"+encodeURIComponent(fixtureId)+"/details",
+      {
+        method:"GET",
+        credentials:"same-origin",
+        cache:"no-store",
+        headers:{"Accept":"application/json"}
+      }
+    );
+    const data=await readApiResponse(response);
+    if(!response.ok||!data.ok){
+      throw new Error(data.error||"Impossible de récupérer les détails du match.");
+    }
+    content.innerHTML=renderBatBotFixtureDetails(data,home,away);
+  }catch(error){
+    content.innerHTML='<div class="batbot-fixture-details-status">'+
+      escapeHtml(error.message||"Impossible de charger les détails du match.")+
+      '</div>';
+  }finally{
+    if(button){
+      button.dataset.loading="0";
+      button.disabled=false;
+    }
+  }
+}
+
+(function initializeBatBotFixtureDetailsModal(){
+  const modal=document.getElementById("batbotFixtureDetailsModal");
+  if(!modal||modal.dataset.initialized==="1")return;
+  modal.dataset.initialized="1";
+  modal.addEventListener("click",function(event){
+    if(event.target.closest("[data-close-fixture-details]")){
+      closeBatBotFixtureDetails();
+    }
+  });
+  document.addEventListener("keydown",function(event){
+    if(event.key==="Escape"&&modal.classList.contains("open")){
+      closeBatBotFixtureDetails();
+    }
+  });
+})();
+
 function renderFootballFixtures(fixtures,checkedDate){
   const box=document.getElementById("footballResults");if(!box)return;window.batBotDailyFixtures=Array.isArray(fixtures)?fixtures:[];
   renderBatBotLeagueFixtures(window.batBotDailyFixtures);
@@ -6045,14 +6250,18 @@ function renderFootballFixtures(fixtures,checkedDate){
     if(finished)action='<button type="button" class="btn secondary" style="width:100%;margin-top:12px" data-batbot-result-index="'+index+'">📊 Voir le résultat</button>';
     else if(blocked||!isAnalyzableFixture(item))action='<div class="muted" style="margin-top:12px">⚠️ Aucun pronostic disponible pour ce match.</div>';
     else action='<button type="button" class="btn primary batbot-predict-btn" style="width:100%;margin-top:12px" data-batbot-fixture-index="'+index+'">🎯 Recevoir mon prono</button>';
+    const detailsAction=(finished||live)&&f.id
+      ?'<button type="button" class="btn secondary" style="width:100%;margin-top:8px" data-batbot-details-index="'+index+'">📊 Détails du match</button>'
+      :"";
     const country=translateFootballCountry(league.country||league.area||"");
     const leagueTitle=(country?country+" · ":"")+translateFootballCompetition(league.name||"Compétition");
     const cardClass=live?' batbot-match-live-pitch':finished?' batbot-match-finished':(!blocked&&isAnalyzableFixture(item)?' batbot-match-upcoming':'');
-    return '<div class="match-card'+cardClass+'">'+(live?renderBatBotLivePitchBackground():'')+'<div class="batbot-fixture-league"><span class="batbot-fixture-league-name">'+competitionEmblem+escapeHtml(leagueTitle)+'</span><span>'+escapeHtml(date)+'</span></div><div class="batbot-fixture-teams"><div class="batbot-fixture-team">'+homeBadge+'<span class="batbot-team-label">'+renderBatBotTeamKit(homeTeam.name||home)+escapeHtml(home)+'</span></div><span class="batbot-fixture-vs">VS</span><div class="batbot-fixture-team">'+awayBadge+'<span class="batbot-team-label">'+renderBatBotTeamKit(awayTeam.name||away)+escapeHtml(away)+'</span></div></div><div class="batbot-fixture-meta"><span class="batbot-fixture-status">'+escapeHtml(status)+'</span>'+(score?'<strong>'+escapeHtml(score)+'</strong>':"")+'</div>'+action+'</div>';
+    return '<div class="match-card'+cardClass+'">'+(live?renderBatBotLivePitchBackground():'')+'<div class="batbot-fixture-league"><span class="batbot-fixture-league-name">'+competitionEmblem+escapeHtml(leagueTitle)+'</span><span>'+escapeHtml(date)+'</span></div><div class="batbot-fixture-teams"><div class="batbot-fixture-team">'+homeBadge+'<span class="batbot-team-label">'+renderBatBotTeamKit(homeTeam.name||home)+escapeHtml(home)+'</span></div><span class="batbot-fixture-vs">VS</span><div class="batbot-fixture-team">'+awayBadge+'<span class="batbot-team-label">'+renderBatBotTeamKit(awayTeam.name||away)+escapeHtml(away)+'</span></div></div><div class="batbot-fixture-meta"><span class="batbot-fixture-status">'+escapeHtml(status)+'</span>'+(score?'<strong>'+escapeHtml(score)+'</strong>':"")+'</div>'+action+detailsAction+'</div>';
   }).join("")+(fixtures.length>visibleCount?'<button type="button" class="btn secondary" id="batbotShowMoreFixtures" style="width:100%;margin-top:10px">Voir plus de matchs · '+(fixtures.length-visibleCount)+' restants</button>':"");
   const moreButton=box.querySelector("#batbotShowMoreFixtures");if(moreButton)moreButton.addEventListener("click",function(){window.batBotVisibleFixtureCount=visibleCount+20;if(window.batBotLastRenderedMode==="daily")window.batBotDailyVisibleFixtureCount=window.batBotVisibleFixtureCount;renderFootballFixtures(fixtures,checkedDate);});
   box.querySelectorAll("[data-batbot-fixture-index]").forEach(function(button){button.addEventListener("click",function(){const item=fixtures[Number(button.getAttribute("data-batbot-fixture-index"))];if(!item)return;if(isFinishedFixture(item))return showFinishedFootballMatch(item);if(!isAnalyzableFixture(item))return showToast("Ce match n’est pas disponible pour l’analyse.","error"); analyzeFootballMatch(item?.teams?.home?.name||"",item?.teams?.away?.name||"",item?.teams?.home?.id,item?.teams?.away?.id,item);});});
   box.querySelectorAll("[data-batbot-result-index]").forEach(function(button){button.addEventListener("click",function(){const item=fixtures[Number(button.getAttribute("data-batbot-result-index"))];if(item)showFinishedFootballMatch(item);});});
+  box.querySelectorAll("[data-batbot-details-index]").forEach(function(button){button.addEventListener("click",function(){const item=fixtures[Number(button.getAttribute("data-batbot-details-index"))];if(item)openBatBotFixtureDetails(item,button);});});
 }
 
 function renderBatBotLeagueFixtures(fixtures){
@@ -6086,6 +6295,9 @@ function renderBatBotLeagueFixtures(fixtures){
     const date=formatFootballDateTime(item?.fixture?.date),statusText=isLiveFixture(item)?"En direct":isFinishedFixture(item)?"Terminé":translateFootballStatus(item?.fixture?.status?.long||item?.fixture?.status?.short||"Programmé");
     const disabled=isFinishedFixture(item)||!isAnalyzableFixture(item)||!homeTeam.id||!awayTeam.id;
     const action=disabled?'<span class="batbot-league-match-meta">'+escapeHtml(statusText)+'</span>':'<button type="button" class="btn primary batbot-predict-btn" data-batbot-league-fixture="'+entry.index+'">🎯 Recevoir mon prono</button>';
+    const detailsAction=(isFinishedFixture(item)||isLiveFixture(item))&&item?.fixture?.id
+      ?'<button type="button" class="btn secondary" style="width:100%;margin-top:8px" data-batbot-league-details="'+entry.index+'">📊 Détails du match</button>'
+      :"";
     const homeLogo=homeTeam.logo||homeTeam.logo_url||homeTeam.logoUrl||homeTeam.image||homeTeam.image_url||homeTeam.imageUrl||homeTeam.crest||homeTeam.badge||item.home_logo||item.home_team_logo||homeTeam.flag||homeTeam.flag_emoji||"";
     const awayLogo=awayTeam.logo||awayTeam.logo_url||awayTeam.logoUrl||awayTeam.image||awayTeam.image_url||awayTeam.imageUrl||awayTeam.crest||awayTeam.badge||item.away_logo||item.away_team_logo||awayTeam.flag||awayTeam.flag_emoji||"";
     const homeCountry=homeTeam.country_code||homeTeam.countryCode||homeTeam.country||"";
@@ -6094,11 +6306,12 @@ function renderBatBotLeagueFixtures(fixtures){
     const awayId=awayTeam.id??awayTeam.team_id??awayTeam.teamId??null;
     const homeBadge=renderBatBotTeamFlag(homeLogo,homeTeam.name||home,homeCountry,homeId,homeTeam);
     const awayBadge=renderBatBotTeamFlag(awayLogo,awayTeam.name||away,awayCountry,awayId,awayTeam);
-    return '<article class="batbot-league-match"><div class="batbot-league-match-teams"><span>'+homeBadge+' <span class="batbot-team-label">'+renderBatBotTeamKit(homeTeam.name||home)+escapeHtml(home)+'</span></span><b>VS</b><span>'+awayBadge+' <span class="batbot-team-label">'+renderBatBotTeamKit(awayTeam.name||away)+escapeHtml(away)+'</span></span></div><div class="batbot-league-match-meta">'+escapeHtml(date)+' · '+escapeHtml(statusText)+'</div>'+action+'</article>';
+    return '<article class="batbot-league-match"><div class="batbot-league-match-teams"><span>'+homeBadge+' <span class="batbot-team-label">'+renderBatBotTeamKit(homeTeam.name||home)+escapeHtml(home)+'</span></span><b>VS</b><span>'+awayBadge+' <span class="batbot-team-label">'+renderBatBotTeamKit(awayTeam.name||away)+escapeHtml(away)+'</span></span></div><div class="batbot-league-match-meta">'+escapeHtml(date)+' · '+escapeHtml(statusText)+'</div>'+action+detailsAction+'</article>';
   }).join("");
   list.innerHTML='<button type="button" class="btn secondary" id="batbotLeagueBack">← Tous les championnats</button><div class="batbot-league-group-title">'+(renderBatBotCompetitionEmblem(group.logo,group.name,true)||'🏆')+' <span>'+escapeHtml(translateFootballCompetition(group.name))+'</span></div>'+rows;
   const back=list.querySelector('#batbotLeagueBack');if(back)back.addEventListener('click',function(){window.batBotSelectedLeagueKey="";renderBatBotLeagueFixtures(all);});
   list.querySelectorAll('[data-batbot-league-fixture]').forEach(function(button){button.addEventListener('click',function(){const item=window.batBotDailyFixtures?.[Number(button.dataset.batbotLeagueFixture)];if(!item)return; analyzeFootballMatch(item.teams?.home?.name||"",item.teams?.away?.name||"",item.teams?.home?.id,item.teams?.away?.id,item);});});
+  list.querySelectorAll('[data-batbot-league-details]').forEach(function(button){button.addEventListener('click',function(){const item=window.batBotDailyFixtures?.[Number(button.dataset.batbotLeagueDetails)];if(item)openBatBotFixtureDetails(item,button);});});
   if(status)status.innerHTML='<div class="professional-status success">'+group.items.length+' match(s) dans ce championnat.</div>';
 }
 function translateFootballStatus(value){

@@ -89,6 +89,8 @@ const {
 } = require("./algorithms/sportapi-odds-service");
 const { fetchFixtures: fetchSportApiFixtures } = require("./algorithms/sportapi-fixtures-service");
 const { initializeSportApiQuota } = require("./algorithms/sportapi-quota");
+const { createSportApiFixtureDetailsService } = require("./algorithms/sportapi-fixture-details-service");
+const { createFixtureDetailsCache } = require("./algorithms/sportapi-fixture-details-cache");
 
 const { initializeFreePredictionIp, hashClientIp, recordFreePredictionIpEvent } = require("./algorithms/free-prediction-ip");
 
@@ -102,6 +104,12 @@ const {
 const { initializeJekoPayments, createJekoPayment, checkJekoPaymentStatus, handleJekoWebhook } = require("./algorithms/jeko-payment-service");
 
 const app = express();
+const sportApiFixtureDetailsService = createSportApiFixtureDetailsService();
+const sportApiFixtureDetailsCache = createFixtureDetailsCache({
+  pool,
+  fetchDetails: (fixtureId, apiKey) =>
+    sportApiFixtureDetailsService.fetchFixtureDetails(fixtureId, apiKey)
+});
 
 
 
@@ -3860,6 +3868,39 @@ app.get("/api/football/live", requireUser, async (req, res) => {
       error: error.code === "SPORTAPI_DAILY_LIMIT"
         ? error.message
         : "Impossible de récupérer les matchs en direct SportAPI.ai."
+    });
+  }
+});
+
+app.get("/api/football/fixtures/:id/details", requireUser, async (req, res) => {
+  const fixtureId = String(req.params.id || "").trim();
+
+  if (!/^\d+$/.test(fixtureId)) {
+    return res.status(400).json({
+      ok: false,
+      error: "Identifiant de match invalide."
+    });
+  }
+
+  try {
+    const details = await sportApiFixtureDetailsCache.getFixtureDetails(fixtureId);
+
+    res.set("Cache-Control", "no-store");
+    return res.json({
+      ok: true,
+      source: "SportAPI.ai",
+      fixture_id: fixtureId,
+      ...details
+    });
+  } catch (error) {
+    console.error("SportAPI.ai fixture details:", error.message);
+
+    const quotaExceeded = error.code === "SPORTAPI_DAILY_LIMIT";
+    return res.status(quotaExceeded ? 429 : 502).json({
+      ok: false,
+      error: quotaExceeded
+        ? error.message
+        : "Impossible de récupérer les détails de ce match."
     });
   }
 });
