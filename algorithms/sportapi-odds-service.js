@@ -185,7 +185,7 @@ function collectTeamStats(matches, teamId, teamName) {
   return stats;
 }
 
-async function loadCachedHistoricalDetails(teamStats) {
+async function loadCachedHistoricalDetails(teamStats, enrichmentBudget = null) {
   if (!fixtureDetailsCache) return [];
 
   const history = Array.isArray(teamStats?.historyFixtures)
@@ -203,8 +203,21 @@ async function loadCachedHistoricalDetails(teamStats) {
   const results = await Promise.all(
     uniqueFixtures.map(async item => {
       try {
-        const details = await fixtureDetailsCache
+        let details = await fixtureDetailsCache
           .getFreshCachedFixtureDetails(item.fixtureId);
+
+        if (
+          !details &&
+          enrichmentBudget &&
+          enrichmentBudget.remaining > 0 &&
+          typeof fixtureDetailsCache.getFixtureDetails === 'function'
+        ) {
+          enrichmentBudget.remaining -= 1;
+          details = await fixtureDetailsCache.getFixtureDetails(
+            item.fixtureId,
+            enrichmentBudget.apiKey
+          );
+        }
 
         if (!details) return null;
 
@@ -460,6 +473,11 @@ async function analyzeSportApiMatches(fixtures, options = {}) {
   if (!apiKey) throw new Error('SPORTAPI_KEY absente de l’environnement.');
 
   const selected = fixtures.slice(0, 2);
+  const historicalEnrichmentBudget = {
+    remaining: 1,
+    apiKey
+  };
+
   const results = await Promise.all(selected.map(async fixture => {
     const homeId = fixture?.teams?.home?.id;
     const awayId = fixture?.teams?.away?.id;
@@ -505,8 +523,8 @@ async function analyzeSportApiMatches(fixtures, options = {}) {
     const awayStats = collectTeamStats(awayHistory, awayId, awayName);
 
     const [homeDetails, awayDetails] = await Promise.all([
-      loadCachedHistoricalDetails(homeStats),
-      loadCachedHistoricalDetails(awayStats)
+      loadCachedHistoricalDetails(homeStats, historicalEnrichmentBudget),
+      loadCachedHistoricalDetails(awayStats, historicalEnrichmentBudget)
     ]);
 
     homeStats.historicalDetails = homeDetails;

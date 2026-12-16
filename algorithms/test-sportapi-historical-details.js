@@ -60,6 +60,40 @@ async function main() {
   assert.equal(details[1].statistics, null);
   assert.equal(details[1].events, null);
 
+  const enrichmentCalls = [];
+  const enrichmentCache = {
+    async getFreshCachedFixtureDetails(fixtureId) {
+      return null;
+    },
+    async getFixtureDetails(fixtureId, apiKey) {
+      enrichmentCalls.push({ fixtureId: String(fixtureId), apiKey });
+      return {
+        fixture: { ht_home: 1, ht_away: 0, home_score: 2, away_score: 0 },
+        statistics: { home: { shots: 10 }, away: { shots: 5 } },
+        events: [],
+        availability: { fixture: true, statistics: true, events: true }
+      };
+    }
+  };
+
+  setSportApiFixtureDetailsCache(enrichmentCache);
+
+  const sharedBudget = { remaining: 1, apiKey: 'test-key-not-real' };
+
+  const [homeEnriched, awayEnriched] = await Promise.all([
+    loadCachedHistoricalDetails({
+      historyFixtures: [{ fixtureId: '2001', side: 'home', homeScore: 2, awayScore: 0 }]
+    }, sharedBudget),
+    loadCachedHistoricalDetails({
+      historyFixtures: [{ fixtureId: '2002', side: 'away', homeScore: 0, awayScore: 1 }]
+    }, sharedBudget)
+  ]);
+
+  assert.equal(homeEnriched.length, 1, 'Le match historique manquant doit être enrichi.');
+  assert.equal(awayEnriched.length, 0, 'Le budget partagé doit bloquer une deuxième récupération.');
+  assert.deepEqual(enrichmentCalls, [{ fixtureId: '2001', apiKey: 'test-key-not-real' }]);
+  assert.equal(sharedBudget.remaining, 0);
+
   console.log('TEST DÉTAILS HISTORIQUES EN CACHE : OK');
   console.log('Déduplication, données disponibles et matchs absents : OK');
   console.log('Aucun appel réseau SportAPI et aucune modification PostgreSQL.');
