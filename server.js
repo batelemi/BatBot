@@ -102,6 +102,12 @@ const {
   getActiveDailyPicks
 } = require("./algorithms/free-daily-predictions");
 
+const {
+  initializePremiumDailyPublications,
+  startPremiumDailyPublicationScheduler,
+  getActivePremiumDailyPicks
+} = require("./algorithms/premium-daily-publications");
+
 const { initializeJekoPayments, createJekoPayment, checkJekoPaymentStatus, handleJekoWebhook } = require("./algorithms/jeko-payment-service");
 
 const app = express();
@@ -3048,13 +3054,7 @@ app.post("/api/football/odds", requireUser, async (req, res) => {
         new Date(currentUser.premium_until) > new Date()
       );
 
-      if (!premiumActive) {
-        return res.status(403).json({
-          ok: false,
-          code: "PREMIUM_REQUIRED",
-          error: "Les analyses individuelles sont réservées aux membres Premium. Consultez la rubrique PRONOSTICS GRATUITS pour les pronostics collectifs du jour."
-        });
-      }
+
 
 
     const matches = Array.isArray(req.body.matches)
@@ -3122,7 +3122,8 @@ app.post("/api/football/odds", requireUser, async (req, res) => {
       // Les historiques seront récupérés à la demande par le moteur.
     const analysis = await analyzeSportApiMatches(validFixtures);
 
-    // Conserver chaque analyse exploitable comme un événement historique distinct.
+    if (premiumActive) {
+      // Conserver chaque analyse exploitable comme un événement historique distinct.
     for (const item of (Array.isArray(analysis.matches) ? analysis.matches : [])) {
       const model = item?.model || {};
       const fixture = item?.fixture || {};
@@ -3181,7 +3182,24 @@ app.post("/api/football/odds", requireUser, async (req, res) => {
         historyClient.release();
       }
     }
-    return res.json({ ok: true, source: "SportAPI.ai", ...analysis });
+    }
+
+      const safeAnalysis = premiumActive
+        ? analysis
+        : JSON.parse(JSON.stringify(analysis, (key, value) => {
+            if (["recommendation", "recommendationCode", "main_pick", "mainPick", "selectedPick"].includes(key)) return undefined;
+            if (key === "reason" && typeof value === "string" && value.startsWith("Le marché ")) {
+              return "Les marchés ont été évalués selon les critères statistiques du moteur Poisson V3.";
+            }
+            return value;
+          }));
+
+      return res.json({
+        ok: true,
+        source: "SportAPI.ai",
+        isPremium: premiumActive,
+        ...safeAnalysis
+      });
   } catch (error) {
     console.error("SportAPI.ai odds analysis:", error.message);
 
@@ -3269,7 +3287,10 @@ app.get("/api/football/ai-history", requireUser, async (req, res) => {
        ORDER BY created_at DESC LIMIT 100`,
       [req.session.userId]
     );
-    return res.json({ok:true, history, quota_limited: quotaLimited});
+    const historyUser = await pgGet("SELECT premium_until FROM users WHERE id=$1", [req.session.userId]);
+    const historyPremiumActive = !!(historyUser && historyUser.premium_until && new Date(historyUser.premium_until) > new Date());
+    const safeHistory = historyPremiumActive ? history : history.map(row => ({ ...row, main_pick: null }));
+    return res.json({ ok: true, history: safeHistory, quota_limited: quotaLimited });
   } catch (error) {
     console.error("BATBOT_HISTORY_ERROR:", error.message, error.code || "NO_SQL_CODE", error.position || "NO_SQL_POSITION");
     return res.status(500).json({ok:false,error:"Impossible de charger l'historique des pronostics."});
@@ -3461,6 +3482,46 @@ app.get("/api/football/free-daily-predictions", requireUser, async (_req, res) =
     console.error("BATBOT : lecture des pronostics collectifs impossible :", error.message);
     return res.status(500).json({
       error: "Impossible de charger les pronostics gratuits pour le moment."
+    });
+  }
+});
+
+app.get("/api/football/premium-daily-publications", requireUser, async (req, res) => {
+  try {
+    const currentUser = await pgGet(
+      "SELECT premium_until FROM users WHERE id=$1",
+      [req.session.userId]
+    );
+
+    const premiumActive = !!(
+      currentUser &&
+      currentUser.premium_until &&
+      new Date(currentUser.premium_until) > new Date()
+    );
+
+    if (!premiumActive) {
+      return res.status(403).json({
+        ok: false,
+        code: "PREMIUM_REQUIRED",
+        error: "Ces publications quotidiennes sont réservées aux abonnés Premium."
+      });
+    }
+
+    const publication = await getActivePremiumDailyPicks();
+
+    res.set("Cache-Control", "no-store");
+
+    return res.json({
+      ok: true,
+      title: "PRONOSTICS PREMIUM",
+      date: publication.date,
+      published: publication.published,
+      picks: publication.picks
+    });
+  } catch (error) {
+    console.error("BATBOT : lecture des publications Premium impossible :", error.message);
+    return res.status(500).json({
+      error: "Impossible de charger les publications Premium pour le moment."
     });
   }
 });
@@ -4636,6 +4697,8 @@ async function startServer() {
     await initializeJekoPayments(pool);
     await initializeFreeDailyPredictions(pool);
     startFreeDailyPredictionScheduler();
+    await initializePremiumDailyPublications(pool);
+    startPremiumDailyPublicationScheduler();
 
     server = app.listen(PORT, "0.0.0.0", () => {
       console.log(`BatBot démarré sur le port ${PORT}`);

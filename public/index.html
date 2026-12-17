@@ -1404,6 +1404,58 @@ button.batbot-predict-btn *,
 .batbot-fixture-details-empty{color:#b9c6d2;font-size:13px;text-align:center;padding:12px}
 @media(max-width:520px){.batbot-fixture-details-modal{padding:7px}.batbot-fixture-details-panel{padding:16px 12px;border-radius:14px;max-height:94vh}.batbot-fixture-details-score{gap:5px;padding:12px 7px}.batbot-fixture-details-team{font-size:12px}.batbot-fixture-details-score-main{font-size:23px}.batbot-fixture-details-stat{font-size:12px}}
 
+
+/* Panneaux des publications quotidiennes */
+.batbot-daily-panel{
+  margin:14px 0;
+  border:1px solid rgba(74,163,220,.35);
+  border-radius:16px;
+  overflow:hidden;
+  background:linear-gradient(145deg,#0b2947,#071a2d);
+}
+.batbot-daily-panel>summary{
+  cursor:pointer;
+  list-style:none;
+  padding:16px;
+  color:#d9efff;
+  font-weight:900;
+  font-size:14px;
+  letter-spacing:.4px;
+}
+.batbot-daily-panel>summary::-webkit-details-marker{display:none}
+.batbot-daily-panel>summary:after{
+  content:"+";
+  float:right;
+  color:#6ee7a0;
+  font-size:19px;
+}
+.batbot-daily-panel[open]>summary:after{content:"−"}
+.batbot-daily-panel>div{padding:0 12px 12px}
+.batbot-daily-panel:nth-of-type(2){
+  border-color:rgba(230,184,76,.5);
+  background:linear-gradient(145deg,#17243b,#081526);
+}
+.batbot-daily-panel:nth-of-type(2)>summary{color:#f5d98b}
+.batbot-daily-panel:nth-of-type(2)>summary:after{color:#f5d98b}
+.batbot-premium-ticket{
+  border:1px solid rgba(230,184,76,.45)!important;
+  background:linear-gradient(145deg,rgba(25,39,62,.98),rgba(8,20,37,.98))!important;
+  box-shadow:0 8px 24px rgba(0,0,0,.2);
+  border-radius:15px;
+  margin:12px 0;
+  padding:14px;
+}
+.batbot-premium-ticket .batbot-free-ticket-number,
+.batbot-premium-ticket .batbot-free-ticket-pick-label{
+  color:#f5d98b!important;
+}
+.batbot-premium-ticket .batbot-free-ticket-market{
+  color:#fff!important;
+}
+.batbot-premium-ticket .batbot-free-ticket-probability{
+  color:#f5d98b!important;
+}
+
 </style>
 
 <style id="batbot-admin-navigation-style">
@@ -4726,7 +4778,7 @@ function buildBatBotTicketText(data){
     const pick=selectBatBotRecommendation(match);
     const selection=pick?.name||match.recommendation||"—";
     lines.push((index+1)+". "+(match.name?translateFootballMatchName(match.name):"Match"));
-    lines.push("Choix : "+(selection!=="—"?translateFootballSelectionName(selection):"—"));
+    lines.push(data?.isPremium===true?"Choix : "+(selection!=="—"?translateFootballSelectionName(selection):"—"):"🔒 Pronostic réservé aux membres Premium");
     if(pick)lines.push("Probabilité : "+formatPercent(pick.probability));
     const probs=(match.probabilities||[]).map(function(p){return (p.label||"")+" "+formatPercent(p.value);}).join(" • ");
     if(probs)lines.push("1/X/2 : "+probs);
@@ -4743,7 +4795,9 @@ function renderBatBotTicket(data){
     const probs=(match.probabilities||[]).map(function(p){return '<span class="ai-ticket-row"><span>'+escapeHtml(p.label||"")+'</span><strong class="ai-ticket-prob">'+escapeHtml(formatPercent(p.value))+'</strong></span>';}).join("");
     html+='<div class="ai-ticket-match">'+
       '<div class="ai-ticket-match-name">⚽ '+escapeHtml(match.name?translateFootballMatchName(match.name):("Match "+(index+1)))+'</div>'+
-      (pick?'<div class="ai-ticket-row"><span>CHOIX</span><strong class="ai-ticket-pick">'+escapeHtml(translateFootballSelectionName(pick.name))+'</strong></div>':'<div class="ai-ticket-row"><span>CHOIX</span><span class="ai-ticket-badge">ANALYSE INSUFFISANTE</span></div>')+
+      (data?.isPremium===true
+              ?(pick?'<div class="ai-ticket-row"><span>CHOIX</span><strong class="ai-ticket-pick">'+escapeHtml(translateFootballSelectionName(pick.name))+'</strong></div>':'<div class="ai-ticket-row"><span>CHOIX</span><span class="ai-ticket-badge">ANALYSE INSUFFISANTE</span></div>')
+              :'<div class="ai-ticket-row"><span>CHOIX</span><span class="ai-ticket-badge">🔒 RÉSERVÉ PREMIUM</span></div>')+
       (probs?'<div style="margin-top:7px">'+probs+'</div>':"")+ '<div class="ai-ticket-row"><span>DONNÉES</span><span class="ai-ticket-badge">'+escapeHtml(match.data_quality||"—")+'</span></div>'+ '</div>';
   });
   const timestamp=data?.generatedAt?new Date(data.generatedAt):new Date();
@@ -4764,7 +4818,7 @@ function downloadBatBotTicket(){
   ctx.fillStyle="#0b2c48";ctx.font="900 34px Arial";ctx.fillText("BATBOT PRO",48,58);ctx.font="600 18px Arial";ctx.fillStyle="#52687a";ctx.fillText("TICKET DE PRONOSTICS • BATBOT PRO",48,92);
   ctx.strokeStyle="#8295a5";ctx.setLineDash([7,7]);ctx.beginPath();ctx.moveTo(48,116);ctx.lineTo(width-48,116);ctx.stroke();ctx.setLineDash([]);
   let y=headH;
-  matches.forEach((match,index)=>{ctx.fillStyle="#102235";ctx.font="900 23px Arial";ctx.fillText((index+1)+". "+String(match.name?translateFootballMatchName(match.name):"Match"),48,y);y+=38;const pick=selectBatBotRecommendation(match);ctx.font="700 18px Arial";ctx.fillText("Choix : "+String(pick?.name?translateFootballSelectionName(pick.name):"Analyse insuffisante"),48,y);if(pick){ctx.fillStyle="#087548";ctx.fillText("Probabilité : "+formatPercent(pick.probability),520,y);ctx.fillStyle="#102235";}y+=34;const probs=(match.probabilities||[]).map(p=>String(p.label||"")+" "+formatPercent(p.value)).join("   •   ");ctx.font="600 17px Arial";ctx.fillStyle="#52687a";ctx.fillText("1 / X / 2 : "+probs,48,y);y+=28;ctx.fillText("Qualité des données : "+String(match.data_quality||"—"),48,y);y+=35;ctx.strokeStyle="#a5b4bf";ctx.setLineDash([7,7]);ctx.beginPath();ctx.moveTo(48,y);ctx.lineTo(width-48,y);ctx.stroke();ctx.setLineDash([]);y+=28;});
+  matches.forEach((match,index)=>{ctx.fillStyle="#102235";ctx.font="900 23px Arial";ctx.fillText((index+1)+". "+String(match.name?translateFootballMatchName(match.name):"Match"),48,y);y+=38;const pick=selectBatBotRecommendation(match);ctx.font="700 18px Arial";ctx.fillText(data.isPremium===true?"Choix : "+String(pick?.name?translateFootballSelectionName(pick.name):"Analyse insuffisante"):"🔒 Pronostic réservé aux membres Premium",48,y);if(pick){ctx.fillStyle="#087548";ctx.fillText("Probabilité : "+formatPercent(pick.probability),520,y);ctx.fillStyle="#102235";}y+=34;const probs=(match.probabilities||[]).map(p=>String(p.label||"")+" "+formatPercent(p.value)).join("   •   ");ctx.font="600 17px Arial";ctx.fillStyle="#52687a";ctx.fillText("1 / X / 2 : "+probs,48,y);y+=28;ctx.fillText("Qualité des données : "+String(match.data_quality||"—"),48,y);y+=35;ctx.strokeStyle="#a5b4bf";ctx.setLineDash([7,7]);ctx.beginPath();ctx.moveTo(48,y);ctx.lineTo(width-48,y);ctx.stroke();ctx.setLineDash([]);y+=28;});
   c.toBlob(function(blob){if(!blob){showToast("Téléchargement impossible.","error");return;}const url=URL.createObjectURL(blob),a=document.createElement("a");a.href=url;a.download="batbot-ticket.png";document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);showToast("Ticket PNG téléchargé.","success");},"image/png");
 }
 function openBatBotAIModal(){
@@ -5568,10 +5622,14 @@ function renderBatBotAIResult(raw,modelData){
           '</div>'+
         '</div>'+
 
-        '<div class="batbot-predicted-score">'+
-          '<div class="batbot-subtitle">🎯 Score prévu</div>'+
-          '<strong class="ai-score-predicted">'+escapeHtml(predictedScore)+'</strong>'+
-        '</div>'+
+        (data?.isPremium===true
+          ?'<div class="batbot-predicted-score">'+
+            '<div class="batbot-subtitle">🎯 Score prévu</div>'+
+            '<strong class="ai-score-predicted">'+escapeHtml(predictedScore)+'</strong>'+
+            '</div>'
+          :'<div class="batbot-predicted-score">'+
+            '<div class="batbot-subtitle">🔒 Score prévu réservé aux membres Premium</div>'+
+            '</div>')+
 
       '</div>'+
 
@@ -5596,7 +5654,7 @@ function renderBatBotAIResult(raw,modelData){
         '</div>'+
       '</div>'+
 
-      (match.recommendation
+      (data?.isPremium===true && match.recommendation
         ?'<div class="batbot-recommendation ai-recommendation">'+
             '<span>⭐ Choix proposé</span> '+
             '<strong>'+escapeHtml(translateFootballSelectionName(match.recommendation))+'</strong>'+
@@ -5683,6 +5741,7 @@ async function submitBatBotAI(){
         name:item?.match||((item?.homeTeam?.name||item?.fixture?.teams?.home?.name||"")+" vs "+(item?.awayTeam?.name||item?.fixture?.teams?.away?.name||"")),
         ready:model.ready===true&&model.sufficientData===true&&item?.ready!==false&&serverModels[index]?.ready!==false,
         sufficientData:model.sufficientData===true&&item?.sufficientData!==false&&serverModels[index]?.sufficientData!==false,
+          premiumLocked:d?.isPremium===false&&model.ready===true&&model.sufficientData===true&&item?.ready===true&&item?.sufficientData===true,
         probabilities:repairBatBotOneXTwo(model.probabilities||[],model.expected_goals||item?.odds?.expectedGoals),
         options:Array.isArray(model.options)?model.options:[],
         recommendationCode:model.recommendationCode||item?.recommendationCode||null,
@@ -5756,7 +5815,7 @@ async function submitBatBotAI(){
       })
     };
 
-    const resultData={generatedAt:d?.generatedAt||new Date().toISOString(),matches:compatibleMatches};
+    const resultData={generatedAt:d?.generatedAt||new Date().toISOString(),isPremium:d?.isPremium===true,matches:compatibleMatches};
     window.batBotLastAnalysis=resultData;
     renderBatBotAIResult(JSON.stringify(resultData),compatibleMatches);
     const evidenceList=Array.isArray(window.batBotLastEvidence?.matches)?window.batBotLastEvidence.matches:[];
@@ -9449,9 +9508,18 @@ document.addEventListener("keydown",function(event){
     freeDailyPredictionsCard.className='card hidden';
     freeDailyPredictionsCard.id='batbotFreeDailyPredictionsCard';
     freeDailyPredictionsCard.innerHTML=
-      '<div class="section-kicker">BATBOT PRO</div>'+
-      '<h2 style="margin-top:5px">⚽ PRONOSTICS GRATUITS</h2>'+
-      '<div id="batbotFreeDailyPredictionsList"><p>Chargement des pronostics…</p></div>';
+
+        '<div class="section-kicker">BATBOT PRO</div>'+
+        '<h2 style="margin-top:5px">⚽ PRONOSTICS DU JOUR</h2>'+
+        '<details class="batbot-daily-panel" open>'+
+        '<summary>⚽ PRONOSTICS GRATUITS</summary>'+
+        '<div id="batbotFreeDailyPredictionsList"><p>Chargement des pronostics…</p></div>'+
+        '</details>'+
+        '<details class="batbot-daily-panel">'+
+        '<summary>⭐ PRONOSTICS PREMIUM</summary>'+
+        '<div id="batbotPremiumDailyPredictionsList"><p>Chargement des publications Premium…</p></div>'+
+        '</details>';
+
     dashboard.appendChild(freeDailyPredictionsCard);
 
     const cards={
@@ -9619,10 +9687,12 @@ document.addEventListener("keydown",function(event){
               '<div style="min-width:0;text-align:center;font-weight:800;overflow-wrap:anywhere">'+escapeHtml(translateFootballTeamName(row.home_team||'Domicile'))+'</div>'+
               '<div style="font-size:11px;font-weight:800;color:#8CAFCB">VS</div>'+
               '<div style="min-width:0;text-align:center;font-weight:800;overflow-wrap:anywhere">'+escapeHtml(translateFootballTeamName(row.away_team||'Extérieur'))+'</div></div>'+
-            '<div style="display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:16px;padding:12px;border-radius:12px;background:rgba(4,17,31,.35)">'+
-              '<div><div style="font-size:10px;letter-spacing:1px;color:#9DBBD4">PRONOSTIC PRINCIPAL</div>'+
-              '<div style="font-size:13px;font-weight:700;margin-top:5px">'+escapeHtml(pickLabel)+'</div></div>'+
-              '<div style="display:grid;place-items:center;min-width:43px;height:43px;border-radius:12px;background:rgba(125,211,252,.13);border:1px solid rgba(125,211,252,.35);font-size:22px;font-weight:900;color:#7DD3FC">'+escapeHtml(marketShortLabel)+'</div></div>'+
+            (row.main_pick
+              ?'<div style="display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:16px;padding:12px;border-radius:12px;background:rgba(4,17,31,.35)">'+
+                '<div><div style="font-size:10px;letter-spacing:1px;color:#9DBBD4">PRONOSTIC PRINCIPAL</div>'+
+                '<div style="font-size:13px;font-weight:700;margin-top:5px">'+escapeHtml(pickLabel)+'</div></div>'+
+                '<div style="display:grid;place-items:center;min-width:43px;height:43px;border-radius:12px;background:rgba(125,211,252,.13);border:1px solid rgba(125,211,252,.35);font-size:22px;font-weight:900;color:#7DD3FC">'+escapeHtml(marketShortLabel)+'</div></div>'
+              :'<div style="margin-top:16px;padding:12px;border-radius:12px;background:rgba(4,17,31,.35);text-align:center;color:#FBBF24;font-weight:800">🔒 Pronostic principal réservé aux membres Premium</div>')+
             '<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;margin-top:13px;font-size:12px">'+
               '<span style="color:#9DBBD4">Score final</span><strong style="text-align:right">'+escapeHtml(score)+'</strong></div>'+
             (validated?'<div style="display:flex;justify-content:center;margin:16px 0 2px"><div style="padding:7px 15px;border:3px double #38BDF8;border-radius:7px;color:#38BDF8;font-size:14px;font-weight:1000;letter-spacing:2px;transform:rotate(-3deg)">✓ PRONOSTIC VALIDÉ</div></div>':'')+
@@ -10087,7 +10157,110 @@ document.getElementById('headerNotificationsButton')?.addEventListener('click',f
       }
     }
 
-    function closeSheet(){sheet.classList.remove('open');sheetBackdrop.classList.remove('open');}
+
+async function loadPremiumDailyPredictions(options={}) {
+  const target = document.getElementById('batbotPremiumDailyPredictionsList');
+  if (!target || target.dataset.loading === '1') return;
+
+  const silent = options.silent === true;
+  target.dataset.loading = '1';
+
+  if (!silent) {
+    target.innerHTML = '<p>Chargement des publications Premium…</p>';
+  }
+
+  try {
+    const response = await fetch('/api/football/premium-daily-publications', {
+      credentials: 'same-origin',
+      cache: 'no-store'
+    });
+
+    const data = await response.json();
+
+    if (response.status === 403 && data?.code === 'PREMIUM_REQUIRED') {
+      target.innerHTML = '<div class="batbot-aff-empty">🔒 Ces publications sont réservées aux membres Premium. Activez votre abonnement pour y accéder.</div>';
+      return;
+    }
+
+    if (!response.ok || !data?.ok) {
+      throw new Error(data?.error || 'Chargement impossible.');
+    }
+
+    const picks = Array.isArray(data.picks) ? data.picks : [];
+
+    if (!data.published || !picks.length) {
+      target.innerHTML = '<div class="batbot-aff-empty">Aucune publication Premium disponible pour cette journée.</div>';
+      return;
+    }
+
+    target.innerHTML = picks.map((pick, index) => {
+      const validated = pick.status === 'validated';
+      const failed = pick.status === 'not_validated';
+      const statusLabel = validated ? 'VALIDÉ' : failed ? 'NON VALIDÉ' : 'EN ATTENTE';
+      const statusColor = validated ? '#38BDF8' : failed ? '#F87171' : '#FBBF24';
+      const statusBg = validated ? 'rgba(14,165,233,.13)' : failed ? 'rgba(239,68,68,.12)' : 'rgba(245,158,11,.12)';
+
+      const homeValue = typeof pick.homeTeam === 'string' ? pick.homeTeam : (pick.homeTeam?.name || 'Domicile');
+      const awayValue = typeof pick.awayTeam === 'string' ? pick.awayTeam : (pick.awayTeam?.name || 'Extérieur');
+      const home = escapeHtml(translateFootballTeamName(homeValue));
+      const away = escapeHtml(translateFootballTeamName(awayValue));
+      const league = escapeHtml(translateFootballCompetition(pick.league?.name || pick.league || 'Compétition'));
+      const market = escapeHtml(translateFootballSelectionName(pick.market?.name || pick.marketName || pick.market?.code || pick.marketCode || 'Pronostic'));
+
+      const probability = Number(pick.market?.probability ?? pick.probability);
+      const probabilityLabel = Number.isFinite(probability) ? Math.round(probability) + ' %' : '—';
+
+      const odds = Number(pick.market?.theoreticalOdds ?? pick.theoreticalOdds);
+      const oddsLabel = Number.isFinite(odds) ? odds.toFixed(2) : '—';
+
+      const kickoff = pick.kickoff
+        ? escapeHtml(formatFootballDateTime(pick.kickoff))
+        : 'Horaire indisponible';
+
+      const score = pick.score &&
+        Number.isInteger(Number(pick.score.home)) &&
+        Number.isInteger(Number(pick.score.away))
+          ? Number(pick.score.home) + ' - ' + Number(pick.score.away)
+          : 'En attente';
+
+      return '<article class="batbot-free-ticket batbot-premium-ticket">' +
+        '<div class="batbot-free-ticket-head">' +
+          '<strong class="batbot-free-ticket-number">MATCH ' + (index + 1) + '</strong>' +
+          '<span class="batbot-free-ticket-status" style="background:' + statusBg + ';color:' + statusColor + '">' + statusLabel + '</span>' +
+        '</div>' +
+        '<div class="batbot-free-ticket-league">' + league + '</div>' +
+        '<div class="batbot-free-ticket-teams">' +
+          '<strong class="batbot-free-ticket-team">' + home + '</strong>' +
+          '<span class="batbot-free-ticket-vs">VS</span>' +
+          '<strong class="batbot-free-ticket-team">' + away + '</strong>' +
+        '</div>' +
+        '<div class="batbot-free-ticket-pick">' +
+          '<div class="batbot-free-ticket-pick-label">PRONOSTIC PREMIUM</div>' +
+          '<div class="batbot-free-ticket-pick-value">' +
+            '<strong class="batbot-free-ticket-market">' + market + '</strong>' +
+            '<strong class="batbot-free-ticket-probability">' + probabilityLabel + '</strong>' +
+          '</div>' +
+        '</div>' +
+        '<div class="batbot-free-ticket-info">' +
+          '<div class="batbot-free-ticket-info-row"><span>Cote théorique</span><strong>' + oddsLabel + '</strong></div>' +
+          '<div class="batbot-free-ticket-info-row"><span>Coup d’envoi</span><strong>' + kickoff + '</strong></div>' +
+          '<div class="batbot-free-ticket-info-row"><span>Score</span><strong>' + escapeHtml(score) + '</strong></div>' +
+        '</div>' +
+      '</article>';
+    }).join('');
+
+  } catch (error) {
+    if (!silent) {
+      target.innerHTML = '<div class="batbot-aff-empty">Impossible de charger les publications Premium. Vérifiez votre connexion puis réessayez.</div>';
+    } else {
+      console.warn('BATBOT : actualisation des publications Premium impossible.', error.message || 'erreur réseau');
+    }
+  } finally {
+    target.dataset.loading = '0';
+  }
+}
+
+function closeSheet(){sheet.classList.remove('open');sheetBackdrop.classList.remove('open');}
     function renderSheet(key){
       const cfg=configs[key];
       if(!cfg){closeSheet();return;}
@@ -10125,6 +10298,7 @@ document.getElementById('headerNotificationsButton')?.addEventListener('click',f
           if(item[2]==='batbotLive')loadBatBotLiveSection();
           if(item[2]==='freeDailyPredictions'){
             loadFreeDailyPredictions();
+            loadPremiumDailyPredictions();
             if(freeDailyRefreshTimer)clearInterval(freeDailyRefreshTimer);
             freeDailyRefreshTimer=setInterval(()=>{
               if(
@@ -10133,6 +10307,7 @@ document.getElementById('headerNotificationsButton')?.addEventListener('click',f
                 !document.hidden
               ){
                 loadFreeDailyPredictions({silent:true});
+                loadPremiumDailyPredictions({silent:true});
               }
             },30000);
           }
@@ -10179,8 +10354,9 @@ document.getElementById('headerNotificationsButton')?.addEventListener('click',f
         if(tab==='freeDailyPredictions'){
           closeSheet();
           setActive('freeDailyPredictions');
-          openModal(cards.freeDailyPredictions(),'PRONOSTICS GRATUITS');
+          openModal(cards.freeDailyPredictions(),'PRONOSTICS');
           loadFreeDailyPredictions();
+          loadPremiumDailyPredictions();
           if(freeDailyRefreshTimer)clearInterval(freeDailyRefreshTimer);
           freeDailyRefreshTimer=setInterval(()=>{
             if(
@@ -10189,6 +10365,7 @@ document.getElementById('headerNotificationsButton')?.addEventListener('click',f
               !document.hidden
             ){
               loadFreeDailyPredictions({silent:true});
+                loadPremiumDailyPredictions({silent:true});
             }
           },30000);
           return;
@@ -10916,7 +11093,7 @@ document.getElementById('headerNotificationsButton')?.addEventListener('click',f
 
       lines.push("");
 
-      if(selected){
+      if(selected && data?.isPremium===true){
         const confidence=getConfidenceLabel(selected.probability);
 
         lines.push("⭐ LE PRONOSTIC PRINCIPAL");
@@ -10927,15 +11104,19 @@ document.getElementById('headerNotificationsButton')?.addEventListener('click',f
         }
 
         lines.push("");
-      }
+        }else if(selected || match?.premiumLocked){
+          lines.push("⭐ LE PRONOSTIC PRINCIPAL");
+          lines.push("🔒 Réservé aux membres Premium");
+          lines.push("");
+        }
 
-      if(predictedScore){
+        if(predictedScore && data?.isPremium===true){
         lines.push("📊 SCORE PRÉVISIONNEL");
         lines.push("• Score prévu (tendance) : "+predictedScore);
         lines.push("");
       }
 
-      if(exactScore){
+      if(exactScore && data?.isPremium===true){
         lines.push("• Score exact : "+simpleName(exactScore.name, match, fixture));
         lines.push("");
       }
@@ -11105,7 +11286,7 @@ document.getElementById('headerNotificationsButton')?.addEventListener('click',f
 
         html+='<div class="ai-ticket-prediction">';
 
-        if(selected){
+        if(selected && data?.isPremium===true){
 
           const confidence=getConfidenceLabel(selected.probability);
 
@@ -11125,7 +11306,7 @@ document.getElementById('headerNotificationsButton')?.addEventListener('click',f
 
         }
 
-        if(exactScore){
+        if(exactScore && data?.isPremium===true){
 
           html+='<div class="ai-ticket-section-title">'+
             '🎯 SCORE EXACT'+
@@ -11138,7 +11319,11 @@ document.getElementById('headerNotificationsButton')?.addEventListener('click',f
 
         }
 
-        if(!selected&&!exactScore){
+        if(data?.isPremium===false&&match?.premiumLocked){
+            html+='<div class="ai-ticket-main-label">⭐ LE PRONOSTIC PRINCIPAL</div>'+
+              '<div class="ai-ticket-main-name">🔒 Pronostic réservé aux membres Premium</div>'+
+              '<div class="batbot-ticket-muted">Passez à Premium pour découvrir cette sélection.</div>';
+          }else if(!selected&&!exactScore){
 
           html+='<div class="batbot-ticket-muted">'+
             'Analyse insuffisante'+
@@ -11245,7 +11430,7 @@ document.getElementById('headerNotificationsButton')?.addEventListener('click',f
         y+=38;
       }
 
-      if(selected){
+      if(selected && data?.isPremium===true){
         ctx.fillStyle="#087548";
         ctx.font="900 21px Arial";
         ctx.fillText(
@@ -11257,11 +11442,15 @@ document.getElementById('headerNotificationsButton')?.addEventListener('click',f
           formatPercent(selected.probability),
           735,y
         );
+      }else if(selected || match?.premiumLocked){
+        ctx.fillStyle="#b45309";
+        ctx.font="900 21px Arial";
+        ctx.fillText("🔒 Pronostic réservé aux membres Premium",50,y);
       }
 
       y+=38;
 
-      if(score){
+      if(score && data?.isPremium===true){
         ctx.fillStyle="#102235";
         ctx.font="700 19px Arial";
         ctx.fillText(

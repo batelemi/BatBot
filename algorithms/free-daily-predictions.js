@@ -805,3 +805,5 @@ function startFreeDailyPredictionScheduler() {
 module.exports.publishDailyPicks = publishDailyPicks;
 module.exports.startFreeDailyPredictionScheduler =
   startFreeDailyPredictionScheduler;
+
+module.exports.fetchDailyFixturesCached = fetchDailyFixturesCached;
