@@ -1573,8 +1573,8 @@ button.batbot-predict-btn *,
 
 <style id="batbot-home-matches-community-v2">
 /* Accueil football : cartes compactes, lisibles et adaptées au mobile */
-#batbotDailyMatchesCard{display:block!important;margin:12px 0 16px;padding:14px;background:linear-gradient(155deg,#102b49,#071a2d);border:1px solid rgba(0,191,255,.34);border-radius:20px;box-shadow:0 12px 30px rgba(0,0,0,.24)}
-#batbotDailyMatchesCard.hidden{display:block!important}
+#batbotDailyMatchesCard,
+#batbotDailyMatchesCard.hidden{display:none!important}
 #batbotDailyMatchesCard>p{display:none}
 #batbotDailyMatchesCard .two-columns{display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:12px 0!important}
 #batbotDailyMatchesCard label[for="footballDate"]{display:block!important;margin-top:10px}
@@ -3451,8 +3451,7 @@ function showDashboard(user){
   }
 
   loadConfig();
-  const dailyMatchesCard=document.getElementById("batbotDailyMatchesCard");
-  if(dailyMatchesCard){dailyMatchesCard.classList.remove("hidden");const dateInput=document.getElementById("footballDate");if(dateInput&&!dateInput.value)dateInput.value=getAbidjanDate(0);if(typeof loadFootballFixtures==="function"&&window.batBotDailyFixturesLoadedDate!==getAbidjanDate(0)){window.batBotDailyFixturesLoadedDate=getAbidjanDate(0);loadFootballFixtures(getAbidjanDate(0));}}
+  // Ancien bloc des matchs masqué sur l’accueil : aucun chargement automatique.
   loadMyTransactions();
   loadMemberPredictions();
   loadAdminMemberPredictions();
@@ -10325,10 +10324,10 @@ function closeSheet(){sheet.classList.remove('open');sheetBackdrop.classList.rem
     Object.keys(cards).forEach(function(key){const card=cards[key]();if(card)card.classList.add('hidden');});
     const dailyMatchesCard=document.getElementById("batbotDailyMatchesCard");
     const messagesCard=document.getElementById("batbotMessagesCard");
-    if(dailyMatchesCard){dailyMatchesCard.classList.remove("hidden");if(messagesCard&&dailyMatchesCard.parentNode===messagesCard.parentNode)messagesCard.parentNode.insertBefore(dailyMatchesCard,messagesCard);}
-    if(dailyMatchesCard&&freeDailyPredictionsCard){
+    if(dailyMatchesCard)dailyMatchesCard.classList.add("hidden");
+    if(freeDailyPredictionsCard){
       freeDailyPredictionsCard.classList.remove('hidden');
-      dailyMatchesCard.insertAdjacentElement('afterend',freeDailyPredictionsCard);
+      if(dailyMatchesCard)dailyMatchesCard.insertAdjacentElement('afterend',freeDailyPredictionsCard);
     }
     let homeDailyPredictionsStarted=false;
     const observer=new MutationObserver(function(){
