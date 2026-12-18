@@ -2162,6 +2162,7 @@ document.addEventListener("keydown",function(event){
 });
 </script>
 
+<style>#batbotDailyMatchesCard{display:none!important}</style>
 </head>
 
 <body>
@@ -10036,7 +10037,102 @@ document.getElementById('headerNotificationsButton')?.addEventListener('click',f
     document.body.appendChild(sheet);
 
 
-    async function loadFreeDailyPredictions(options={}){
+
+function renderDailyProfessionalTickets(target,picks,isPremium){
+  if(!target)return;
+  if(typeof window.renderBatBotTicketInto!=='function'){
+    target.innerHTML='<div class="batbot-aff-empty">Le ticket professionnel est momentanément indisponible.</div>';
+    return;
+  }
+
+  const teamObject=(value,fallback)=>{
+    if(typeof value==='string')return {name:value};
+    const raw=value&&typeof value==='object'?value:{};
+    const nested=raw.team&&typeof raw.team==='object'?raw.team:{};
+    return Object.assign({},nested,raw,{
+      name:raw.name||nested.name||fallback
+    });
+  };
+
+  const evidence=[];
+  const matches=picks.map(pick=>{
+    const homeTeam=teamObject(pick.homeTeam,'Domicile');
+    const awayTeam=teamObject(pick.awayTeam,'Extérieur');
+    const score=pick.score&&
+      Number.isInteger(Number(pick.score.home))&&
+      Number.isInteger(Number(pick.score.away))
+        ?{home:Number(pick.score.home),away:Number(pick.score.away)}
+        :null;
+    const league=typeof pick.league==='string'
+      ?{name:pick.league}
+      :(pick.league||{});
+    const fixture={
+      fixture:{
+        id:pick.fixtureId,
+        date:pick.kickoff
+      },
+      league,
+      teams:{home:homeTeam,away:awayTeam},
+    };
+    evidence.push({fixture,homeTeam,awayTeam});
+    const market=pick.market||{};
+    return {
+      fixture,
+      name:(homeTeam.name||'Domicile')+' vs '+(awayTeam.name||'Extérieur'),
+      options:[{
+        code:market.code||pick.marketCode||'',
+        name:market.name||pick.marketName||market.code||pick.marketCode||'Pronostic',
+        probability:market.probability??pick.probability
+      }],
+      recommendationCode:market.code||pick.marketCode||'',
+      recommendation:market.name||pick.marketName||'',
+      theoreticalOdds:market.theoreticalOdds??pick.theoreticalOdds
+    };
+  });
+
+  const holder=document.createElement('div');
+  window.renderBatBotTicketInto(
+    holder,
+    {matches,isPremium:true},
+    evidence,
+    {updateLastTicketText:false}
+  );
+
+  const headers=holder.querySelectorAll('.ai-ticket-header');
+  headers.forEach((header,index)=>{
+    const pick=picks[index];
+    if(!pick)return;
+    const status=pick.status==='validated'?'VALIDÉ':
+      pick.status==='not_validated'?'NON VALIDÉ':'EN ATTENTE';
+    const color=pick.status==='validated'?'#38BDF8':
+      pick.status==='not_validated'?'#F87171':'#FBBF24';
+    const badge=document.createElement('span');
+    badge.className='batbot-free-ticket-status';
+    badge.textContent=status;
+    badge.style.cssText='background:rgba(255,255,255,.08);color:'+color+';padding:5px 9px;border-radius:20px;font-size:11px;font-weight:800';
+    header.appendChild(badge);
+    if(pick.score&&Number.isInteger(Number(pick.score.home))&&Number.isInteger(Number(pick.score.away))){
+      const scoreBadge=document.createElement('span');
+      scoreBadge.textContent='SCORE '+Number(pick.score.home)+' - '+Number(pick.score.away);
+      scoreBadge.style.cssText='color:#FFFFFF;font-size:12px;font-weight:800;padding:5px';
+      header.appendChild(scoreBadge);
+    }
+
+    if(isPremium){
+      const odds=Number(pick.market?.theoreticalOdds??pick.theoreticalOdds);
+      if(Number.isFinite(odds)){
+        const oddsBadge=document.createElement('span');
+        oddsBadge.textContent='COTE '+odds.toFixed(2);
+        oddsBadge.style.cssText='color:#36D6A0;font-size:12px;font-weight:800;padding:5px';
+        header.appendChild(oddsBadge);
+      }
+    }
+  });
+
+  target.replaceChildren(holder);
+}
+
+async function loadFreeDailyPredictions(options={}){
       const target=document.getElementById('batbotFreeDailyPredictionsList');
       if(!target||freeDailyLoading)return;
 
@@ -10066,61 +10162,7 @@ document.getElementById('headerNotificationsButton')?.addEventListener('click',f
           return;
         }
 
-        target.innerHTML=picks.map((pick,index)=>{
-          const validated=pick.status==='validated';
-          const failed=pick.status==='not_validated';
-          const statusLabel=validated?'VALIDÉ':failed?'NON VALIDÉ':'EN ATTENTE';
-          const statusColor=validated?'#38BDF8':failed?'#F87171':'#FBBF24';
-          const statusBg=validated?'rgba(14,165,233,.13)':failed?'rgba(239,68,68,.12)':'rgba(245,158,11,.12)';
-
-          const homeValue=typeof pick.homeTeam==='string'?pick.homeTeam:(pick.homeTeam?.name||pick.homeTeam?.team?.name||'Domicile');
-          const awayValue=typeof pick.awayTeam==='string'?pick.awayTeam:(pick.awayTeam?.name||pick.awayTeam?.team?.name||'Extérieur');
-          const home=escapeHtml(translateFootballTeamName(homeValue));
-          const away=escapeHtml(translateFootballTeamName(awayValue));
-          const league=escapeHtml(translateFootballCompetition(pick.league?.name||'Compétition'));
-          const market=escapeHtml(translateFootballSelectionName(pick.market?.name||pick.market?.code||'Pronostic'));
-
-          const probability=Number(pick.market?.probability);
-          const probabilityLabel=Number.isFinite(probability)?Math.round(probability)+' %':'—';
-
-          const kickoff=pick.kickoff
-            ?escapeHtml(formatFootballDateTime(pick.kickoff))
-            :'Horaire indisponible';
-
-          const score=pick.score&&
-            Number.isInteger(Number(pick.score.home))&&
-            Number.isInteger(Number(pick.score.away))
-              ?Number(pick.score.home)+' - '+Number(pick.score.away)
-              :'En attente';
-
-          return '<article class="batbot-free-ticket">'+
-            '<div class="batbot-free-ticket-head">'+
-              '<strong class="batbot-free-ticket-number">MATCH '+(index+1)+'</strong>'+
-              '<span class="batbot-free-ticket-status" style="background:'+statusBg+';color:'+statusColor+'">'+statusLabel+'</span>'+
-            '</div>'+
-            '<div class="batbot-free-ticket-league">'+league+'</div>'+
-            '<div class="batbot-free-ticket-teams">'+
-              '<strong class="batbot-free-ticket-team">'+home+'</strong>'+
-              '<span class="batbot-free-ticket-vs">VS</span>'+
-              '<strong class="batbot-free-ticket-team">'+away+'</strong>'+
-            '</div>'+
-            '<div class="batbot-free-ticket-pick">'+
-              '<div class="batbot-free-ticket-pick-label">PRONOSTIC</div>'+
-              '<div class="batbot-free-ticket-pick-value">'+
-                '<strong class="batbot-free-ticket-market">'+market+'</strong>'+
-                '<strong class="batbot-free-ticket-probability">'+probabilityLabel+'</strong>'+
-              '</div>'+
-            '</div>'+
-            '<div class="batbot-free-ticket-info">'+
-              '<div class="batbot-free-ticket-info-row">'+
-                '<span>Coup d’envoi</span><strong>'+kickoff+'</strong>'+
-              '</div>'+
-              '<div class="batbot-free-ticket-info-row">'+
-                '<span>Score</span><strong>'+escapeHtml(score)+'</strong>'+
-              '</div>'+
-            '</div>'+
-          '</article>';
-        }).join('');
+        renderDailyProfessionalTickets(target,picks,false);
 
       }catch(error){
         if(!silent){
@@ -10172,61 +10214,7 @@ async function loadPremiumDailyPredictions(options={}) {
       return;
     }
 
-    target.innerHTML = picks.map((pick, index) => {
-      const validated = pick.status === 'validated';
-      const failed = pick.status === 'not_validated';
-      const statusLabel = validated ? 'VALIDÉ' : failed ? 'NON VALIDÉ' : 'EN ATTENTE';
-      const statusColor = validated ? '#38BDF8' : failed ? '#F87171' : '#FBBF24';
-      const statusBg = validated ? 'rgba(14,165,233,.13)' : failed ? 'rgba(239,68,68,.12)' : 'rgba(245,158,11,.12)';
-
-      const homeValue = typeof pick.homeTeam === 'string' ? pick.homeTeam : (pick.homeTeam?.name || 'Domicile');
-      const awayValue = typeof pick.awayTeam === 'string' ? pick.awayTeam : (pick.awayTeam?.name || 'Extérieur');
-      const home = escapeHtml(translateFootballTeamName(homeValue));
-      const away = escapeHtml(translateFootballTeamName(awayValue));
-      const league = escapeHtml(translateFootballCompetition(pick.league?.name || pick.league || 'Compétition'));
-      const market = escapeHtml(translateFootballSelectionName(pick.market?.name || pick.marketName || pick.market?.code || pick.marketCode || 'Pronostic'));
-
-      const probability = Number(pick.market?.probability ?? pick.probability);
-      const probabilityLabel = Number.isFinite(probability) ? Math.round(probability) + ' %' : '—';
-
-      const odds = Number(pick.market?.theoreticalOdds ?? pick.theoreticalOdds);
-      const oddsLabel = Number.isFinite(odds) ? odds.toFixed(2) : '—';
-
-      const kickoff = pick.kickoff
-        ? escapeHtml(formatFootballDateTime(pick.kickoff))
-        : 'Horaire indisponible';
-
-      const score = pick.score &&
-        Number.isInteger(Number(pick.score.home)) &&
-        Number.isInteger(Number(pick.score.away))
-          ? Number(pick.score.home) + ' - ' + Number(pick.score.away)
-          : 'En attente';
-
-      return '<article class="batbot-free-ticket batbot-premium-ticket">' +
-        '<div class="batbot-free-ticket-head">' +
-          '<strong class="batbot-free-ticket-number">MATCH ' + (index + 1) + '</strong>' +
-          '<span class="batbot-free-ticket-status" style="background:' + statusBg + ';color:' + statusColor + '">' + statusLabel + '</span>' +
-        '</div>' +
-        '<div class="batbot-free-ticket-league">' + league + '</div>' +
-        '<div class="batbot-free-ticket-teams">' +
-          '<strong class="batbot-free-ticket-team">' + home + '</strong>' +
-          '<span class="batbot-free-ticket-vs">VS</span>' +
-          '<strong class="batbot-free-ticket-team">' + away + '</strong>' +
-        '</div>' +
-        '<div class="batbot-free-ticket-pick">' +
-          '<div class="batbot-free-ticket-pick-label">PRONOSTIC PREMIUM</div>' +
-          '<div class="batbot-free-ticket-pick-value">' +
-            '<strong class="batbot-free-ticket-market">' + market + '</strong>' +
-            '<strong class="batbot-free-ticket-probability">' + probabilityLabel + '</strong>' +
-          '</div>' +
-        '</div>' +
-        '<div class="batbot-free-ticket-info">' +
-          '<div class="batbot-free-ticket-info-row"><span>Cote théorique</span><strong>' + oddsLabel + '</strong></div>' +
-          '<div class="batbot-free-ticket-info-row"><span>Coup d’envoi</span><strong>' + kickoff + '</strong></div>' +
-          '<div class="batbot-free-ticket-info-row"><span>Score</span><strong>' + escapeHtml(score) + '</strong></div>' +
-        '</div>' +
-      '</article>';
-    }).join('');
+    renderDailyProfessionalTickets(target,picks,true);
 
   } catch (error) {
     if (!silent) {
@@ -11114,13 +11102,14 @@ function closeSheet(){sheet.classList.remove('open');sheetBackdrop.classList.rem
     return buildTicketText(data||{});
   };
 
-  window.renderBatBotTicket=function(data){
-    const box=document.getElementById("batbotTicketContent");
+  window.renderBatBotTicketInto=function(box,data,evidenceOverride,options){
+    if(typeof box==="string")box=document.getElementById(box);
     if(!box)return;
-
     const matches=Array.isArray(data?.matches)?data.matches:[];
-    const evidence=window.batBotLastEvidence&&Array.isArray(window.batBotLastEvidence.matches)
-      ?window.batBotLastEvidence.matches:[];
+    const evidence=Array.isArray(evidenceOverride)
+      ?evidenceOverride
+      :(window.batBotLastEvidence&&Array.isArray(window.batBotLastEvidence.matches)
+        ?window.batBotLastEvidence.matches:[]);
 
     function teamName(fixture,side,fallback){
       const value=fixture?.teams?.[side]?.name||fixture?.[side]||fallback||"";
@@ -11327,10 +11316,18 @@ function closeSheet(){sheet.classList.remove('open');sheetBackdrop.classList.rem
       html||
       '<div class="ai-ticket-empty">Aucun ticket disponible.</div>';
 
-    window.batBotLastTicketText=
-      buildTicketText(data||{});
+    if(!options||options.updateLastTicketText!==false){
+      window.batBotLastTicketText=buildTicketText(data||{});
+    }
   };
-
+  window.renderBatBotTicket=function(data){
+    return window.renderBatBotTicketInto(
+      document.getElementById("batbotTicketContent"),
+      data,
+      null,
+      {updateLastTicketText:true}
+    );
+  };
   window.downloadBatBotTicket=function(){
     const data=window.batBotLastAnalysis||{};
     const matches=Array.isArray(data.matches)?data.matches:[];
