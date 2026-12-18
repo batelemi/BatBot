@@ -1437,6 +1437,8 @@ button.batbot-predict-btn *,
 }
 .batbot-daily-panel:nth-of-type(2)>summary{color:#f5d98b}
 .batbot-daily-panel:nth-of-type(2)>summary:after{color:#f5d98b}
+.batbot-premium-daily-panel{border-color:rgba(230,184,76,.5);background:linear-gradient(145deg,#17243b,#081526)}
+.batbot-premium-daily-panel>h3{margin:0;padding:16px;color:#f5d98b;font-size:14px;font-weight:900;letter-spacing:.4px}
 .batbot-premium-ticket{
   border:1px solid rgba(230,184,76,.45)!important;
   background:linear-gradient(145deg,rgba(25,39,62,.98),rgba(8,20,37,.98))!important;
@@ -2482,7 +2484,7 @@ fill="none" stroke="currentColor" stroke-width="2"/>
     <label for="footballDate" class="muted">Date des rencontres</label>
     <input type="date" id="footballDate" style="margin:6px 0 10px">
     <button type="button" class="btn primary" id="footballLoadButton" onclick="loadFootballFixtures(document.getElementById('footballDate').value)">🔎 Charger les matchs</button>
-    <button type="button" class="btn secondary" id="footballLiveButton" data-live-state="unknown" onclick="toggleFootballLiveMode()"><span class="batbot-live-indicator" aria-hidden="true"></span> Voir les matchs en direct</button><button type="button" class="btn secondary" id="footballTodayButton" onclick="manualRefreshFootballFixtures()">↻ ACTUALISER</button>
+    <button type="button" class="btn secondary" id="footballLiveButton" data-live-state="unknown" onclick="toggleFootballLiveMode()"><span class="batbot-live-indicator" aria-hidden="true"></span> Voir les matchs en direct</button>
     <div id="footballStatus" class="status" aria-live="polite"></div>
     <div id="footballResults" class="hidden" aria-live="polite"></div>
   </section>
@@ -6908,32 +6910,6 @@ function stopFootballFixturesAutoRefresh(){
   }
 }
 
-async function manualRefreshFootballFixtures(){
-  const button=document.getElementById("footballTodayButton");
-  if(window.batBotManualFixturesRefreshInProgress)return;
-  window.batBotManualFixturesRefreshInProgress=true;
-
-  if(button){
-    button.disabled=true;
-    button.textContent="↻ Actualisation…";
-  }
-
-  window.batBotFootballRefreshErrorNotified=false;
-
-  try{
-    const date=getFootballSelectedDate();
-    const success=await loadFootballFixtures(date);
-    if(success && typeof showToast==="function"){
-      showToast("Les matchs ont été actualisés avec succès.","success");
-    }
-  }finally{
-    window.batBotManualFixturesRefreshInProgress=false;
-    if(button){
-      button.disabled=false;
-      button.textContent="↻ ACTUALISER";
-    }
-  }
-}
 
 async function ensureFootballAccess(){
   const r=await fetch("/api/football/access",{credentials:"same-origin",cache:"no-store"});
@@ -7027,7 +7003,7 @@ async function loadFootballFixtures(selectedDate){
   }catch(e){
     status.innerHTML="";
     if(!hasDisplayed){
-      box.innerHTML='<div class="professional-status error"><div class="professional-status-head">⚠️ Impossible de charger les rencontres</div><div class="professional-status-body">Vérifiez votre connexion Internet puis cliquez sur ACTUALISER pour réessayer.</div></div>';
+      box.innerHTML='<div class="professional-status error"><div class="professional-status-head">⚠️ Impossible de charger les rencontres</div><div class="professional-status-body">Vérifiez votre connexion Internet puis réessayez dans quelques instants.</div></div>';
     }
     setFootballRefreshIndicator("error");
     return false;
@@ -9511,14 +9487,14 @@ document.addEventListener("keydown",function(event){
 
         '<div class="section-kicker">BATBOT PRO</div>'+
         '<h2 style="margin-top:5px">⚽ PRONOSTICS DU JOUR</h2>'+
-        '<details class="batbot-daily-panel" open>'+
+        '<details class="batbot-daily-panel">'+
         '<summary>⚽ PRONOSTICS GRATUITS</summary>'+
         '<div id="batbotFreeDailyPredictionsList"><p>Chargement des pronostics…</p></div>'+
         '</details>'+
-        '<details class="batbot-daily-panel">'+
-        '<summary>⭐ PRONOSTICS PREMIUM</summary>'+
+        '<section class="batbot-daily-panel batbot-premium-daily-panel" id="batbotPremiumDailyPanel" hidden>'+
+        '<h3>⭐ PRONOSTICS PREMIUM</h3>'+
         '<div id="batbotPremiumDailyPredictionsList"><p>Chargement des publications Premium…</p></div>'+
-        '</details>';
+        '</section>';
 
     dashboard.appendChild(freeDailyPredictionsCard);
 
@@ -10177,10 +10153,13 @@ async function loadPremiumDailyPredictions(options={}) {
 
     const data = await response.json();
 
+    const premiumPanel = document.getElementById('batbotPremiumDailyPanel');
     if (response.status === 403 && data?.code === 'PREMIUM_REQUIRED') {
-      target.innerHTML = '<div class="batbot-aff-empty">🔒 Ces publications sont réservées aux membres Premium. Activez votre abonnement pour y accéder.</div>';
+      if (premiumPanel) premiumPanel.hidden = true;
+      target.innerHTML = '';
       return;
     }
+    if (premiumPanel) premiumPanel.hidden = false;
 
     if (!response.ok || !data?.ok) {
       throw new Error(data?.error || 'Chargement impossible.');
@@ -10296,21 +10275,6 @@ function closeSheet(){sheet.classList.remove('open');sheetBackdrop.classList.rem
           if(item[2]==='leagues')loadFootballFixtures(getFootballSelectedDate());
           if(item[2]==='predictions')loadMemberPredictions();
           if(item[2]==='batbotLive')loadBatBotLiveSection();
-          if(item[2]==='freeDailyPredictions'){
-            loadFreeDailyPredictions();
-            loadPremiumDailyPredictions();
-            if(freeDailyRefreshTimer)clearInterval(freeDailyRefreshTimer);
-            freeDailyRefreshTimer=setInterval(()=>{
-              if(
-                active===freeDailyPredictionsCard &&
-                !modal.classList.contains('hidden') &&
-                !document.hidden
-              ){
-                loadFreeDailyPredictions({silent:true});
-                loadPremiumDailyPredictions({silent:true});
-              }
-            },30000);
-          }
         });
         actions.appendChild(button);
       });
@@ -10331,7 +10295,6 @@ function closeSheet(){sheet.classList.remove('open');sheetBackdrop.classList.rem
     nav.innerHTML=''
       +'<button type="button" class="batbot-nav-item active" data-tab="home" aria-current="page"><i class="fa-solid fa-house" aria-hidden="true"></i><span>Accueil</span></button>'
       +'<button type="button" class="batbot-nav-item" data-tab="analyses"><i class="fa-solid fa-trophy" aria-hidden="true"></i><span>Ligues</span></button>'
-      +'<button type="button" class="batbot-nav-item" data-tab="freeDailyPredictions"><i class="fa-solid fa-bullseye" aria-hidden="true"></i><span>Pronostics</span></button>'
       +'<button type="button" class="batbot-nav-item" data-tab="community"><i class="fa-solid fa-users" aria-hidden="true"></i><span>Communauté</span></button>'
       +'<button type="button" class="batbot-nav-item" data-tab="more"><i class="fa-solid fa-gear" aria-hidden="true"></i><span>Plus</span></button>';
     document.body.appendChild(nav);
@@ -10351,25 +10314,6 @@ function closeSheet(){sheet.classList.remove('open');sheetBackdrop.classList.rem
           window.scrollTo({top:0,behavior:'smooth'});
           return;
         }
-        if(tab==='freeDailyPredictions'){
-          closeSheet();
-          setActive('freeDailyPredictions');
-          openModal(cards.freeDailyPredictions(),'PRONOSTICS');
-          loadFreeDailyPredictions();
-          loadPremiumDailyPredictions();
-          if(freeDailyRefreshTimer)clearInterval(freeDailyRefreshTimer);
-          freeDailyRefreshTimer=setInterval(()=>{
-            if(
-              active===freeDailyPredictionsCard &&
-              !modal.classList.contains('hidden') &&
-              !document.hidden
-            ){
-              loadFreeDailyPredictions({silent:true});
-                loadPremiumDailyPredictions({silent:true});
-            }
-          },30000);
-          return;
-        }
         const wasOpen=sheet.classList.contains('open') && nav.querySelector('.batbot-nav-item.active')?.dataset.tab===tab;
         setActive(tab);
         if(wasOpen)closeSheet();else renderSheet(tab);
@@ -10382,12 +10326,52 @@ function closeSheet(){sheet.classList.remove('open');sheetBackdrop.classList.rem
     const dailyMatchesCard=document.getElementById("batbotDailyMatchesCard");
     const messagesCard=document.getElementById("batbotMessagesCard");
     if(dailyMatchesCard){dailyMatchesCard.classList.remove("hidden");if(messagesCard&&dailyMatchesCard.parentNode===messagesCard.parentNode)messagesCard.parentNode.insertBefore(dailyMatchesCard,messagesCard);}
+    if(dailyMatchesCard&&freeDailyPredictionsCard){
+      freeDailyPredictionsCard.classList.remove('hidden');
+      dailyMatchesCard.insertAdjacentElement('afterend',freeDailyPredictionsCard);
+    }
+    let homeDailyPredictionsStarted=false;
     const observer=new MutationObserver(function(){
       const visible=!dashboard.classList.contains('hidden');
       nav.classList.toggle('hidden',!visible);
-      if(!visible)closeSheet();
+
+      if(!visible){
+        closeSheet();
+        homeDailyPredictionsStarted=false;
+        if(freeDailyRefreshTimer){
+          clearInterval(freeDailyRefreshTimer);
+          freeDailyRefreshTimer=null;
+        }
+        return;
+      }
+
+      if(!homeDailyPredictionsStarted){
+        homeDailyPredictionsStarted=true;
+        loadFreeDailyPredictions();
+        loadPremiumDailyPredictions();
+
+        if(freeDailyRefreshTimer)clearInterval(freeDailyRefreshTimer);
+        freeDailyRefreshTimer=setInterval(function(){
+          if(!document.hidden && !dashboard.classList.contains('hidden')){
+            loadFreeDailyPredictions({silent:true});
+            loadPremiumDailyPredictions({silent:true});
+          }
+        },30000);
+      }
     });
     observer.observe(dashboard,{attributes:true,attributeFilter:['class']});
+    observer.takeRecords();
+    if(!dashboard.classList.contains('hidden')){
+      loadFreeDailyPredictions();
+      loadPremiumDailyPredictions();
+      homeDailyPredictionsStarted=true;
+      freeDailyRefreshTimer=setInterval(function(){
+        if(!document.hidden && !dashboard.classList.contains('hidden')){
+          loadFreeDailyPredictions({silent:true});
+          loadPremiumDailyPredictions({silent:true});
+        }
+      },30000);
+    }
     nav.classList.toggle('hidden',dashboard.classList.contains('hidden'));
   }
 
