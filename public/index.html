@@ -9490,7 +9490,7 @@ document.addEventListener("keydown",function(event){
         '<summary>⚽ PRONOSTICS GRATUITS</summary>'+
         '<div id="batbotFreeDailyPredictionsList"><p>Chargement des pronostics…</p></div>'+
         '</details>'+
-        '<section class="batbot-daily-panel batbot-premium-daily-panel" id="batbotPremiumDailyPanel" hidden>'+
+        '<section class="batbot-daily-panel batbot-premium-daily-panel" id="batbotPremiumDailyPanel">'+
         '<h3>⭐ PRONOSTICS PREMIUM</h3>'+
         '<div id="batbotPremiumDailyPredictionsList"><p>Chargement des publications Premium…</p></div>'+
         '</section>';
@@ -10152,12 +10152,16 @@ async function loadPremiumDailyPredictions(options={}) {
     const data = await response.json();
 
     const premiumPanel = document.getElementById('batbotPremiumDailyPanel');
+    if (premiumPanel) premiumPanel.hidden = false;
     if (response.status === 403 && data?.code === 'PREMIUM_REQUIRED') {
-      if (premiumPanel) premiumPanel.hidden = true;
-      target.innerHTML = '';
+      target.innerHTML =
+        '<div class="batbot-premium-locked-card" style="margin:12px;padding:22px 16px;text-align:center;border:1px solid rgba(245,217,139,.4);border-radius:14px;background:linear-gradient(145deg,#17243b,#081526)">' +
+          '<div style="font-size:38px;margin-bottom:10px" aria-hidden="true">🔒</div>' +
+          '<strong style="display:block;color:#f5d98b;font-size:15px;margin-bottom:8px">CONTENU RÉSERVÉ AUX MEMBRES PREMIUM</strong>' +
+          '<p style="color:#d5deea;font-size:13px;line-height:1.6;margin:0">Abonnez-vous à BATBOT PRO Premium pour déverrouiller les choix principaux et consulter tous les détails des pronostics.</p>' +
+        '</div>';
       return;
     }
-    if (premiumPanel) premiumPanel.hidden = false;
 
     if (!response.ok || !data?.ok) {
       throw new Error(data?.error || 'Chargement impossible.');
@@ -10227,7 +10231,22 @@ async function loadPremiumDailyPredictions(options={}) {
     }).join('');
 
   } catch (error) {
-    if (!silent) {
+    const currentUser = window.batBotCurrentUser || {};
+    const premiumUntil = currentUser.premium_until
+      ? new Date(currentUser.premium_until).getTime()
+      : 0;
+    const premiumActive = Number.isFinite(premiumUntil) &&
+      premiumUntil > Date.now() &&
+      !Boolean(currentUser.disabled);
+
+    if (!premiumActive) {
+      target.innerHTML =
+        '<div class="batbot-premium-locked-card" style="margin:12px;padding:22px 16px;text-align:center;border:1px solid rgba(245,217,139,.4);border-radius:14px;background:linear-gradient(145deg,#17243b,#081526)">' +
+          '<div style="font-size:38px;margin-bottom:10px" aria-hidden="true">🔒</div>' +
+          '<strong style="display:block;color:#f5d98b;font-size:15px;margin-bottom:8px">CONTENU RÉSERVÉ AUX MEMBRES PREMIUM</strong>' +
+          '<p style="color:#d5deea;font-size:13px;line-height:1.6;margin:0">Abonnez-vous à BATBOT PRO Premium pour déverrouiller les choix principaux et consulter tous les détails des pronostics.</p>' +
+        '</div>';
+    } else if (!silent) {
       target.innerHTML = '<div class="batbot-aff-empty">Impossible de charger les publications Premium. Vérifiez votre connexion puis réessayez.</div>';
     } else {
       console.warn('BATBOT : actualisation des publications Premium impossible.', error.message || 'erreur réseau');
