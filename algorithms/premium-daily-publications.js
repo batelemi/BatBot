@@ -333,10 +333,28 @@ async function getActivePremiumDailyPicks() {
     return { date: today, published: false, picks: [] };
   }
 
+  const storedPicks = result.rows[0].published_picks;
+  const picks = Array.isArray(storedPicks)
+    ? storedPicks.filter(pick => {
+        const probability = Number(pick?.market?.probability);
+
+        if (!Number.isFinite(probability) || probability <= 0 || probability > 100) {
+          return false;
+        }
+
+        const theoreticalOdds = 100 / probability;
+
+        return (
+          theoreticalOdds >= MIN_THEORETICAL_ODDS &&
+          theoreticalOdds <= MAX_THEORETICAL_ODDS
+        );
+      })
+    : [];
+
   return {
     date: today,
     published: true,
-    picks: result.rows[0].published_picks,
+    picks,
     updatedAt: result.rows[0].updated_at
   };
 }
