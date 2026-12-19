@@ -3285,8 +3285,9 @@ async function handleJekoReturnFromUrl(){
     }
 
     if(result.status === "paid" && result.premiumActivated === true){
+      await refreshCurrentUserSilently();
       showToast(
-        "Paiement confirmé ! Votre abonnement Premium BATBOT PRO est actif.",
+        "Paiement confirmé ! Votre abonnement Premium BATBOT PRO est actif. Vos pronostics sont actualisés.",
         "success"
       );
       return;
@@ -8968,8 +8969,14 @@ async function refreshCurrentUserSilently(){
     const r=await fetch("/api/me",{credentials:"same-origin",cache:"no-store"});
     const d=await readApiResponse(r);
     if(!r.ok||!d.user)return;
+    const previousUser=window.batBotCurrentUser||{};
+    const wasPremium=Boolean(previousUser.is_subscribed||previousUser.subscribed||previousUser.subscription_active);
+    const isPremium=Boolean(d.user.is_subscribed||d.user.subscribed||d.user.subscription_active);
     window.batBotCurrentUser=d.user;
     updateProfileStatuses(d.user);
+    if(!wasPremium&&isPremium){
+      loadPremiumDailyPredictions({silent:true});
+    }
     const badge=d.user.is_subscribed||d.user.subscribed||d.user.subscription_active;
     const el=document.getElementById("profileBadge");
     if(el){
@@ -9132,7 +9139,7 @@ document.addEventListener("keydown",function(event){
 <style id="batbot-public-options-style">
   /* ===== BatBot — navigation mobile refondue ===== */
   body{padding-bottom:calc(92px + env(safe-area-inset-bottom,0px));}
-  .batbot-bottom-nav{position:fixed;left:50%;bottom:0;transform:translateX(-50%);z-index:9000;width:min(100%,620px);padding:8px 10px calc(8px + env(safe-area-inset-bottom,0px));background:rgba(5,18,33,.96);border-top:1px solid rgba(83,207,255,.24);box-shadow:0 -12px 35px rgba(0,0,0,.35);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);display:grid;grid-template-columns:repeat(5,1fr);gap:5px;}
+  .batbot-bottom-nav{position:fixed;left:50%;bottom:0;transform:translateX(-50%);z-index:9000;width:min(100%,620px);padding:8px 10px calc(8px + env(safe-area-inset-bottom,0px));background:rgba(5,18,33,.96);border-top:1px solid rgba(83,207,255,.24);box-shadow:0 -12px 35px rgba(0,0,0,.35);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px;}
   .batbot-bottom-nav.hidden{display:none}
   .batbot-nav-item{min-width:0;min-height:58px;border:1px solid transparent;border-radius:15px;background:transparent;color:#8FA9BF;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;font:inherit;font-size:10px;font-weight:900;cursor:pointer;transition:background .16s ease,color .16s ease,transform .16s ease,border-color .16s ease;}
   .batbot-nav-item i{font-size:20px;line-height:1}
@@ -10318,8 +10325,8 @@ function closeSheet(){sheet.classList.remove('open');sheetBackdrop.classList.rem
     nav.className='batbot-bottom-nav hidden';
     nav.setAttribute('aria-label','Navigation principale BatBot');
     nav.innerHTML=''
-      +'<button type="button" class="batbot-nav-item active" data-tab="home" aria-current="page"><i class="fa-solid fa-house" aria-hidden="true"></i><span>Accueil</span></button>'
       +'<button type="button" class="batbot-nav-item" data-tab="community"><i class="fa-solid fa-users" aria-hidden="true"></i><span>Communauté</span></button>'
+      +'<button type="button" class="batbot-nav-item active" data-tab="home" aria-current="page"><i class="fa-solid fa-house" aria-hidden="true"></i><span>Accueil</span></button>'
       +'<button type="button" class="batbot-nav-item" data-tab="more"><i class="fa-solid fa-gear" aria-hidden="true"></i><span>Plus</span></button>';
     document.body.appendChild(nav);
 
