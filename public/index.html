@@ -4271,6 +4271,12 @@ if(document.readyState==='loading'){
           </div>
         </div>`;
     };
+    document.addEventListener('click',event=>{
+      const subscribeButton=event.target.closest('[data-premium-subscribe]');
+      if(subscribeButton){
+        openPremiumSelectionWindow();
+      }
+    });
     body.addEventListener('click',event=>{
       const offerButton=event.target.closest('[data-premium-offer]');
       if(offerButton){
@@ -10158,7 +10164,8 @@ async function loadPremiumDailyPredictions(options={}) {
         '<div class="batbot-premium-locked-card" style="margin:12px;padding:22px 16px;text-align:center;border:1px solid rgba(245,217,139,.4);border-radius:14px;background:linear-gradient(145deg,#17243b,#081526)">' +
           '<div style="font-size:38px;margin-bottom:10px" aria-hidden="true">🔒</div>' +
           '<strong style="display:block;color:#f5d98b;font-size:15px;margin-bottom:8px">CONTENU RÉSERVÉ AUX MEMBRES PREMIUM</strong>' +
-          '<p style="color:#d5deea;font-size:13px;line-height:1.6;margin:0">Abonnez-vous à BATBOT PRO Premium pour déverrouiller les choix principaux et consulter tous les détails des pronostics.</p>' +
+          '<p style="color:#d5deea;font-size:13px;line-height:1.6;margin:0 0 16px">Passez à l’abonnement Premium pour découvrir les meilleurs pronostics et leurs probabilités.</p>' +
+        '<button type="button" data-premium-subscribe class="btn" style="width:100%;padding:14px;border:0;border-radius:12px;background:linear-gradient(110deg,#d9a72e,#f5d98b);color:#17243b;font-weight:900">⭐ DEVENIR MEMBRE PREMIUM</button>' +
         '</div>';
       return;
     }
@@ -10244,7 +10251,8 @@ async function loadPremiumDailyPredictions(options={}) {
         '<div class="batbot-premium-locked-card" style="margin:12px;padding:22px 16px;text-align:center;border:1px solid rgba(245,217,139,.4);border-radius:14px;background:linear-gradient(145deg,#17243b,#081526)">' +
           '<div style="font-size:38px;margin-bottom:10px" aria-hidden="true">🔒</div>' +
           '<strong style="display:block;color:#f5d98b;font-size:15px;margin-bottom:8px">CONTENU RÉSERVÉ AUX MEMBRES PREMIUM</strong>' +
-          '<p style="color:#d5deea;font-size:13px;line-height:1.6;margin:0">Abonnez-vous à BATBOT PRO Premium pour déverrouiller les choix principaux et consulter tous les détails des pronostics.</p>' +
+          '<p style="color:#d5deea;font-size:13px;line-height:1.6;margin:0 0 16px">Passez à l’abonnement Premium pour découvrir les meilleurs pronostics et leurs probabilités.</p>' +
+        '<button type="button" data-premium-subscribe class="btn" style="width:100%;padding:14px;border:0;border-radius:12px;background:linear-gradient(110deg,#d9a72e,#f5d98b);color:#17243b;font-weight:900">⭐ DEVENIR MEMBRE PREMIUM</button>' +
         '</div>';
     } else if (!silent) {
       target.innerHTML = '<div class="batbot-aff-empty">Impossible de charger les publications Premium. Vérifiez votre connexion puis réessayez.</div>';
