@@ -8,11 +8,44 @@ const {
   evaluateDailyPick
 } = require('./free-daily-predictions');
 
-const { analyzeSportApiMatches } = require('./sportapi-odds-service');
+const {
+  analyzeSportApiMatches,
+  getCachedSportApiFixtureDetails
+} = require('./sportapi-odds-service');
 
 const STATE_KEY = 'batbot_premium_daily_publications_v1';
 const LOCK_ID = 728451904;
-const MIN_THEORETICAL_ODDS = 1.20;
+const MIN_THEORETICAL_ODDS = 1.50;
+const MAX_THEORETICAL_ODDS = 3.00;
+
+function selectPremiumMarket(options) {
+  if (!Array.isArray(options)) return null;
+
+  return options
+    .map(option => {
+      const probability = Number(option?.probability);
+      if (!Number.isFinite(probability) || probability <= 0 || probability > 100) {
+        return null;
+      }
+
+      const theoreticalOdds = 100 / probability;
+      if (
+        theoreticalOdds < MIN_THEORETICAL_ODDS ||
+        theoreticalOdds > MAX_THEORETICAL_ODDS
+      ) {
+        return null;
+      }
+
+      return {
+        ...option,
+        probability,
+        theoreticalOdds,
+        displayedTheoreticalOdds: Number(theoreticalOdds.toFixed(2))
+      };
+    })
+    .filter(Boolean)
+    .sort((a, b) => b.probability - a.probability)[0] || null;
+}
 const RETRY_INTERVAL_MS = 5 * 60 * 1000;
 
 let databasePool = null;
@@ -138,25 +171,17 @@ async function preparePremiumDailyPicks(targetDate) {
         if (
           result.ready !== true ||
           result.sufficientData !== true ||
-          !code ||
           !Array.isArray(model.options)
         ) {
           continue;
         }
 
-        const selected = model.options.find(option =>
-          option.code === code &&
-          Number.isFinite(Number(option.probability)) &&
-          Number(option.probability) > 0 &&
-          Number(option.probability) <= 100
-        );
+        const selected = selectPremiumMarket(model.options);
 
         if (!selected) continue;
 
-        const probability = Number(selected.probability);
-        const theoreticalOdds = Number((100 / probability).toFixed(2));
-
-        if (theoreticalOdds < MIN_THEORETICAL_ODDS) continue;
+        const probability = selected.probability;
+        const theoreticalOdds = selected.displayedTheoreticalOdds;
 
         const fixture = result.fixture;
         const fixtureId = String(fixture?.fixture?.id || '');
@@ -316,6 +341,102 @@ async function getActivePremiumDailyPicks() {
   };
 }
 
+function readPremiumStatValue(value) {
+  if (value == null) return null;
+  if (typeof value === 'number') {
+    return Number.isFinite(value) ? value : null;
+  }
+  const match = String(value).replace(',', '.').match(/-?\d+(?:\.\d+)?/);
+  if (!match) return null;
+  const number = Number(match[0]);
+  return Number.isFinite(number) ? number : null;
+}
+
+function evaluatePremiumStatisticalPick(code, details) {
+  if (typeof code !== 'string' || !details) return null;
+
+  const match = code.match(
+    /^(FIRSTHALFGOALS|SECONDHALFGOALS|SHOTS|SHOTSONTARGET|SHOTSOFFTARGET|PASSACCURACY|TACKLESUCCESS|EVENTGOALS|ASSISTS|REDCARDS|FOULS|PASSES|TACKLES|SAVES|YELLOWCARDS)_(OVER|UNDER)(\d+)$/
+  );
+  if (!match) return null;
+
+  const [, market, direction, encodedLine] = match;
+  const line = Number(encodedLine) / 10;
+  if (!Number.isFinite(line)) return null;
+
+  let actual;
+
+  if (['FIRSTHALFGOALS', 'SECONDHALFGOALS'].includes(market)) {
+    const fixture = details.fixture;
+    if (!fixture) return null;
+
+    const htHome = readPremiumStatValue(fixture.ht_home);
+    const htAway = readPremiumStatValue(fixture.ht_away);
+    const ftHome = readPremiumStatValue(fixture.home_score);
+    const ftAway = readPremiumStatValue(fixture.away_score);
+
+    if ([htHome, htAway, ftHome, ftAway].some(value => value === null)) {
+      return null;
+    }
+
+    if (
+      htHome < 0 || htAway < 0 ||
+      ftHome < htHome || ftAway < htAway
+    ) {
+      return null;
+    }
+
+    actual = market === 'FIRSTHALFGOALS'
+      ? htHome + htAway
+      : (ftHome - htHome) + (ftAway - htAway);
+  } else if (['EVENTGOALS', 'ASSISTS', 'REDCARDS'].includes(market)) {
+    if (details.availability?.events !== true || !Array.isArray(details.events)) {
+      return null;
+    }
+
+    const acceptedTypes = {
+      EVENTGOALS: ['goal'],
+      ASSISTS: ['assist'],
+      REDCARDS: ['red_card', 'red card', 'red-card']
+    }[market];
+
+    actual = details.events.filter(event =>
+      acceptedTypes.includes(String(event?.event_type || '').trim().toLowerCase())
+    ).length;
+  } else {
+    if (details.availability?.statistics !== true) return null;
+
+    const home = details.statistics?.home;
+    const away = details.statistics?.away;
+    if (!home || !away) return null;
+
+    const fields = {
+      SHOTS: 'shots',
+      SHOTSONTARGET: 'shots_on_target',
+      SHOTSOFFTARGET: 'shots_off_target',
+      PASSACCURACY: 'pass_accuracy',
+      TACKLESUCCESS: 'tackle_success',
+      FOULS: 'fouls',
+      PASSES: 'total_passes',
+      TACKLES: 'tackles',
+      SAVES: 'saves',
+      YELLOWCARDS: 'yellow_cards'
+    };
+
+    const field = fields[market];
+    const homeValue = readPremiumStatValue(home[field]);
+    const awayValue = readPremiumStatValue(away[field]);
+
+    if (homeValue === null || awayValue === null) return null;
+
+    actual = ['PASSACCURACY', 'TACKLESUCCESS'].includes(market)
+      ? (homeValue + awayValue) / 2
+      : homeValue + awayValue;
+  }
+
+  return direction === 'OVER' ? actual > line : actual < line;
+}
+
 async function updatePremiumDailyPickResults() {
   return withPremiumLock(async client => {
     const today = getAbidjanDate();
@@ -352,7 +473,7 @@ async function updatePremiumDailyPickResults() {
 
     let settledCount = 0;
 
-    const updatedPicks = picks.map(pick => {
+    const updatedPicks = await Promise.all(picks.map(async pick => {
       if (pick.status !== 'pending') return pick;
 
       const fixture = fixturesById.get(String(pick.fixtureId));
@@ -364,7 +485,22 @@ async function updatePremiumDailyPickResults() {
 
       if (status !== 'FT' || home == null || away == null) return pick;
 
-      const correct = evaluateDailyPick(pick.market?.code, home, away);
+      let correct = evaluateDailyPick(pick.market?.code, home, away);
+
+      if (correct === null) {
+        try {
+          const details = await getCachedSportApiFixtureDetails(pick.fixtureId);
+          correct = evaluatePremiumStatisticalPick(pick.market?.code, details);
+        } catch (error) {
+          console.error(
+            '[PREMIUM DAILY] Impossible de lire les statistiques du match:',
+            pick.fixtureId,
+            error.message
+          );
+          return pick;
+        }
+      }
+
       if (correct === null) return pick;
 
       settledCount++;
@@ -376,7 +512,7 @@ async function updatePremiumDailyPickResults() {
         score: { home: Number(home), away: Number(away) },
         settledAt: new Date().toISOString()
       };
-    });
+    }));
 
     if (settledCount > 0) {
       await client.query(`
@@ -511,5 +647,7 @@ module.exports = {
   publishPremiumDailyPicks,
   getActivePremiumDailyPicks,
   updatePremiumDailyPickResults,
+  evaluatePremiumStatisticalPick,
+  selectPremiumMarket,
   startPremiumDailyPublicationScheduler
 };

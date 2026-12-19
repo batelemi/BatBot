@@ -27,20 +27,36 @@ function normalizeDetails(value) {
   };
 }
 
-function getDetailsTtl(details, ttlMs) {
-  const complete =
-    details.fixture !== null &&
-    details.statistics !== null &&
-    details.events !== null &&
-    Array.isArray(details.events) &&
-    details.availability.fixture === true &&
-    details.availability.statistics === true &&
-    details.availability.events === true;
+function isCompleteFixtureDetails(details) {
+  return (
+    details?.fixture !== null &&
+    details?.fixture !== undefined &&
+    details?.statistics !== null &&
+    details?.statistics !== undefined &&
+    details?.events !== null &&
+    Array.isArray(details?.events) &&
+    details?.availability?.fixture === true &&
+    details?.availability?.statistics === true &&
+    details?.availability?.events === true
+  );
+}
 
-  return complete ? ttlMs : Math.min(ttlMs, PARTIAL_TTL_MS);
+function isFinishedFixture(details) {
+  const status = String(details?.fixture?.status || '').trim().toUpperCase();
+  return status === 'FT';
+}
+
+function getDetailsTtl(details, ttlMs) {
+  return isCompleteFixtureDetails(details)
+    ? ttlMs
+    : Math.min(ttlMs, PARTIAL_TTL_MS);
 }
 
 function isFresh(fetchedAt, details, ttlMs) {
+  if (isCompleteFixtureDetails(details) && isFinishedFixture(details)) {
+    return true;
+  }
+
   const age = Date.now() - fetchedAt;
 
   return Number.isFinite(age) &&

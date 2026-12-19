@@ -323,6 +323,32 @@ async function main() {
   assert.equal(completeCalls, 1);
 
   console.log('OK : données complètes conservées pendant leur TTL.');
+  const finishedPool = createFakePool();
+  let finishedCalls = 0;
+  const finishedDetails = sampleDetails();
+  finishedDetails.fixture.status = 'FT';
+
+  const finishedCache = createFixtureDetailsCache({
+    pool: finishedPool,
+    ttlMs: 20,
+    fetchDetails: async () => {
+      finishedCalls++;
+      return finishedDetails;
+    }
+  });
+
+  await finishedCache.initialize();
+  await finishedCache.getFixtureDetails('7007', 'test-key');
+  await new Promise(resolve => setTimeout(resolve, 40));
+
+  const finishedFresh =
+    await finishedCache.getFreshCachedFixtureDetails('7007');
+
+  assert.deepEqual(finishedFresh, finishedDetails);
+  assert.equal(finishedCalls, 1);
+
+  console.log('OK : match FT complet conservé après expiration du TTL.');
+
 
   console.log('\nTOUS LES TESTS DU CACHE DES DÉTAILS SONT RÉUSSIS.');
 }

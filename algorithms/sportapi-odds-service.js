@@ -200,54 +200,79 @@ async function loadCachedHistoricalDetails(teamStats, enrichmentBudget = null) {
     ).values()
   ];
 
-  const results = await Promise.all(
-    uniqueFixtures.map(async item => {
-      try {
-        let details = await fixtureDetailsCache
-          .getFreshCachedFixtureDetails(item.fixtureId);
+  const detailsByFixture = new Map();
+  const missingFixtures = [];
 
-        if (
-          !details &&
-          enrichmentBudget &&
-          enrichmentBudget.remaining > 0 &&
-          typeof fixtureDetailsCache.getFixtureDetails === 'function'
-        ) {
-          enrichmentBudget.remaining -= 1;
-          details = await fixtureDetailsCache.getFixtureDetails(
-            item.fixtureId,
-            enrichmentBudget.apiKey
-          );
-        }
+  // Premier passage : consulter tous les caches sans consommer le budget API.
+  for (const item of uniqueFixtures) {
+    try {
+      const details = await fixtureDetailsCache.getFreshCachedFixtureDetails(
+        item.fixtureId
+      );
 
-        if (!details) return null;
-
-        return {
-          fixtureId: item.fixtureId,
-          side: item.side,
-          homeScore: item.homeScore,
-          awayScore: item.awayScore,
-          fixture: details.fixture,
-          statistics: details.availability?.statistics === true
-            ? details.statistics
-            : null,
-          events: details.availability?.events === true
-            ? details.events
-            : null,
-          availability: details.availability
-        };
-      } catch (error) {
-        console.warn(
-          `BATBOT : lecture du cache historique ${item.fixtureId} impossible :`,
-          error.message
-        );
-        return null;
+      if (details) {
+        detailsByFixture.set(String(item.fixtureId), details);
+      } else {
+        missingFixtures.push(item);
       }
-    })
-  );
+    } catch (error) {
+      console.warn(
+        `BATBOT : lecture du cache historique ${item.fixtureId} impossible :`,
+        error.message
+      );
+    }
+  }
 
-  return results.filter(Boolean);
+  // Deuxième passage : enrichir séquentiellement les matchs absents.
+  for (const item of missingFixtures) {
+    if (
+      !enrichmentBudget ||
+      enrichmentBudget.remaining <= 0 ||
+      typeof fixtureDetailsCache.getFixtureDetails !== 'function'
+    ) {
+      break;
+    }
+
+    enrichmentBudget.remaining -= 1;
+
+    try {
+      const details = await fixtureDetailsCache.getFixtureDetails(
+        item.fixtureId,
+        enrichmentBudget.apiKey
+      );
+
+      if (details) {
+        detailsByFixture.set(String(item.fixtureId), details);
+      }
+    } catch (error) {
+      console.warn(
+        `BATBOT : enrichissement historique du match ${item.fixtureId} impossible :`,
+        error.message
+      );
+    }
+  }
+
+  return uniqueFixtures
+    .filter(item => detailsByFixture.has(String(item.fixtureId)))
+    .map(item => {
+      const details = detailsByFixture.get(String(item.fixtureId));
+
+      return {
+        fixtureId: item.fixtureId,
+        side: item.side,
+        homeScore: item.homeScore,
+        awayScore: item.awayScore,
+        fixture: details.fixture,
+        statistics: details.availability?.statistics === true
+          ? details.statistics
+          : null,
+        events: details.availability?.events === true
+          ? details.events
+          : null,
+        availability: details.availability
+      };
+    });
 }
-
 async function addAnalysisEligibilityToFixtures(fixtures) {
   if (!Array.isArray(fixtures)) return [];
 
@@ -574,8 +599,15 @@ async function analyzeSportApiMatches(fixtures, options = {}) {
   };
 }
 
+async function getCachedSportApiFixtureDetails(fixtureId) {
+  if (!fixtureDetailsCache) return null;
+  if (!fixtureId) return null;
+  return fixtureDetailsCache.getFreshCachedFixtureDetails(fixtureId);
+}
+
 module.exports = {
   analyzeSportApiMatches,
+  getCachedSportApiFixtureDetails,
   setSportApiFixtureDetailsCache,
   initializeSportApiTeamHistoryCache,
   addAnalysisEligibilityToFixtures,
