@@ -248,12 +248,45 @@ async function createJekoPayment({
   }
 
   let data = null;
+  let responseText = "";
 
   try {
-    data = await response.json();
+    responseText = await response.text();
+    data = JSON.parse(responseText);
   } catch (_) {}
 
   if (!response.ok) {
+    const providerCode =
+      typeof data?.code === "string" ? data.code.slice(0, 100) :
+      typeof data?.error?.code === "string" ? data.error.code.slice(0, 100) :
+      null;
+
+    const rawProviderMessage =
+      typeof data?.message === "string" ? data.message :
+      typeof data?.error?.message === "string" ? data.error.message :
+      typeof data?.error === "string" ? data.error :
+      null;
+
+    const providerMessage = rawProviderMessage
+      ? rawProviderMessage
+          .replace(/https?:\/\/\S+/gi, "[URL]")
+          .replace(/[\r\n\t]+/g, " ")
+          .replace(/(api[-_ ]?key|authorization|token|secret|password)\s*[:=]\s*\S+/gi, "$1=[MASKED]")
+          .slice(0, 300)
+      : null;
+
+    console.warn("BATBOT JEKO HTTP ERROR:", {
+      httpStatus: response.status,
+      contentType: response.headers.get("content-type"),
+      responseIsJson: Boolean(data && typeof data === "object"),
+      responseKeys: data && typeof data === "object"
+        ? Object.keys(data).slice(0, 20)
+        : [],
+      providerCode,
+      providerMessage,
+      responseLength: responseText.length
+    });
+
     const definitiveClientError =
       response.status >= 400 && response.status < 500;
 
