@@ -2157,13 +2157,16 @@ document.addEventListener("keydown",function(event){
   bottom:calc(88px + env(safe-area-inset-bottom));
   z-index:1200;
   display:flex;
+  flex-direction:column;
   align-items:center;
   gap:10px;
 }
 #batbotFloatingContacts .batbot-header-contact-item{
   display:flex;
+  flex-direction:column;
   align-items:center;
   justify-content:center;
+  gap:4px;
   margin:0;
 }
 #batbotFloatingContacts .batbot-header-contact-item[hidden]{
@@ -2177,9 +2180,14 @@ document.addEventListener("keydown",function(event){
   display:flex;
   align-items:center;
   justify-content:center;
-  background:#fff;
-  color:#111;
+  color:#fff;
   box-shadow:0 4px 16px rgba(0,0,0,.35);
+}
+#batbotFloatingContacts #whatsappContact{
+  background:#25D366;
+}
+#batbotFloatingContacts #telegramContact{
+  background:#229ED9;
 }
 #batbotFloatingContacts a svg{
   width:29px;
