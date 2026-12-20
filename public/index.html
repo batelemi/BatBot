@@ -9507,6 +9507,86 @@ document.addEventListener("keydown",function(event){
 
 </style>
 
+<style id="batbot-free-ticket-paper-design">
+.batbot-free-ticket{
+  position:relative!important;
+  overflow:hidden!important;
+  padding:17px!important;
+  border:1px solid #cbddea!important;
+  border-radius:16px!important;
+  background:linear-gradient(145deg,#fff 0%,#f4f9fd 100%)!important;
+  color:#18324a!important;
+  box-shadow:0 7px 22px rgba(20,55,85,.10)!important;
+}
+.batbot-free-ticket:before{
+  background:linear-gradient(90deg,transparent,#69b9e8,transparent)!important;
+}
+.batbot-free-ticket-number{color:#315b7c!important}
+.batbot-free-ticket-league{color:#66849d!important}
+.batbot-free-ticket-team,
+.batbot-free-ticket-team-name{color:#18324a!important}
+.batbot-free-ticket-vs{color:#7896ad!important}
+.batbot-free-ticket-pick{
+  border:1px solid #d6e5f0!important;
+  background:#edf5fb!important;
+}
+.batbot-free-ticket-pick-label{color:#66849d!important}
+.batbot-free-ticket-market{color:#173b59!important}
+.batbot-free-ticket-probability{color:#0878b5!important}
+.batbot-free-ticket-info-row span{color:#66849d!important}
+.batbot-free-ticket-info-row strong{color:#18324a!important}
+.batbot-free-ticket-teams .batbot-team-crest{
+  border-color:#d5e2ec!important;
+  box-shadow:0 3px 9px rgba(20,55,85,.12)!important;
+}
+.batbot-free-ticket-teams .batbot-team-crest-fallback{
+  background:#dceaf4!important;
+  color:#244965!important;
+}
+.batbot-ticket-stamp{
+  border:2px solid currentColor!important;
+  border-radius:5px!important;
+  font-size:9px!important;
+  font-weight:1000!important;
+  letter-spacing:.45px!important;
+  box-shadow:0 2px 7px rgba(20,55,85,.10)!important;
+}
+.batbot-ticket-stamp[style*="#34D399"]{
+  border-color:#15945d!important;
+  background:#e5f7ee!important;
+  color:#087b49!important;
+}
+.batbot-ticket-stamp[style*="#F87171"]{
+  border-color:#dc4545!important;
+  background:#fff0f0!important;
+  color:#c62828!important;
+}
+.batbot-ticket-stamp[style*="#FBBF24"]{
+  border-color:#c58a13!important;
+  background:#fff7df!important;
+  color:#946200!important;
+}
+.batbot-free-ticket-brand{
+  display:flex;
+  align-items:center;
+  gap:8px;
+  margin-bottom:12px;
+  padding-bottom:10px;
+  border-bottom:1px dashed #cbddea;
+}
+.batbot-free-ticket-brand img{
+  width:34px;
+  height:34px;
+  object-fit:contain;
+  border-radius:50%;
+}
+.batbot-free-ticket-brand strong{
+  color:#173b59;
+  font-size:12px;
+  font-weight:950;
+  letter-spacing:.8px;
+}
+</style>
 <script id="batbot-public-options-script">
 (function(){
   function setupBatBotNavigation(){
@@ -10155,7 +10235,7 @@ document.getElementById('headerNotificationsButton')?.addEventListener('click',f
               :'En attente';
 
           return '<article class="batbot-free-ticket">'+
-            '<div class="batbot-free-ticket-head">'+
+            '<div class="batbot-free-ticket-brand"><img src="/assets/branding/batbot-pro.webp" alt="BATBOT PRO"><strong>BATBOT PRO</strong></div><div class="batbot-free-ticket-head">'+
               '<strong class="batbot-free-ticket-number">MATCH '+(index+1)+'</strong>'+
               '<span class="batbot-free-ticket-status batbot-ticket-stamp" style="background:'+statusBg+';color:'+statusColor+'">'+statusLabel+'</span>'+
             '</div>'+
@@ -10275,7 +10355,7 @@ async function loadPremiumDailyPredictions(options={}) {
           : 'En attente';
 
       return '<article class="batbot-free-ticket batbot-premium-ticket">' +
-        '<div class="batbot-free-ticket-head">' +
+        '<div class="batbot-free-ticket-brand"><img src="/assets/branding/batbot-pro.webp" alt="BATBOT PRO"><strong>BATBOT PRO</strong></div><div class="batbot-free-ticket-head">' +
           '<strong class="batbot-free-ticket-number">MATCH ' + (index + 1) + '</strong>' +
           '<span class="batbot-free-ticket-status batbot-ticket-stamp" style="background:' + statusBg + ';color:' + statusColor + '">' + statusLabel + '</span>' +
         '</div>' +
