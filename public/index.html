@@ -9587,6 +9587,138 @@ document.addEventListener("keydown",function(event){
   letter-spacing:.8px;
 }
 
+.batbot-premium-label{
+  display:inline-flex;
+  align-items:center;
+  padding:5px 8px;
+  border:1px solid #d6ad52;
+  border-radius:5px;
+  background:linear-gradient(135deg,#fff5d9,#f0d58d);
+  color:#76551b;
+  font-size:9px;
+  font-weight:1000;
+  letter-spacing:.45px;
+}
+/* BATBOT — identité visuelle exclusive des tickets Premium */
+.batbot-premium-ticket{
+  border:2px solid #d6ad52!important;
+  border-radius:18px!important;
+  background:linear-gradient(145deg,#fffefa 0%,#f8f3e8 100%)!important;
+  box-shadow:0 9px 26px rgba(126,91,25,.16),inset 0 0 0 3px rgba(214,173,82,.10)!important;
+}
+.batbot-premium-ticket:before{
+  height:4px!important;
+  left:0!important;
+  right:0!important;
+  border-radius:0!important;
+  background:linear-gradient(90deg,#9c7428,#f5df9b,#c3973d)!important;
+}
+.batbot-premium-ticket .batbot-free-ticket-brand{
+  border-bottom:1px solid #e7d8b5!important;
+}
+.batbot-premium-ticket .batbot-free-ticket-brand strong{
+  color:#173b59!important;
+}
+.batbot-premium-ticket .batbot-free-ticket-number{
+  color:#8a6828!important;
+}
+.batbot-premium-ticket .batbot-free-ticket-league{
+  color:#61778a!important;
+}
+.batbot-premium-ticket .batbot-free-ticket-pick{
+  background:linear-gradient(135deg,#fff8e7,#f5edda)!important;
+  border:1px solid #e5d2a5!important;
+  border-radius:13px!important;
+}
+.batbot-premium-ticket .batbot-free-ticket-pick-label{
+  color:#98732c!important;
+  font-weight:950!important;
+}
+.batbot-premium-ticket .batbot-free-ticket-market{
+  color:#173b59!important;
+  font-weight:950!important;
+}
+.batbot-premium-ticket .batbot-free-ticket-probability{
+  color:#9b7020!important;
+  font-weight:1000!important;
+}
+.batbot-premium-ticket .batbot-free-ticket-team,
+.batbot-premium-ticket .batbot-free-ticket-team-name{
+  color:#173b59!important;
+}
+.batbot-premium-ticket .batbot-free-ticket-info-row span{
+  color:#71869a!important;
+}
+.batbot-premium-ticket .batbot-free-ticket-info-row strong{
+  color:#173b59!important;
+}
+
+/* BATBOT — tampons circulaires exclusifs Premium */
+.batbot-premium-ticket .batbot-premium-stamp{
+  position:relative;
+  display:inline-flex;
+  width:94px;
+  height:94px;
+  flex:0 0 94px;
+  align-items:center;
+  justify-content:center;
+  flex-direction:column;
+  border:3px double currentColor;
+  border-radius:50%;
+  background:transparent!important;
+  color:inherit!important;
+  font-size:8px!important;
+  font-weight:1000!important;
+  line-height:1!important;
+  letter-spacing:.5px;
+  transform:rotate(-9deg);
+  box-shadow:none!important;
+  overflow:visible;
+}
+.batbot-premium-ticket .batbot-premium-stamp:before{
+  content:"★  ★  ★";
+  position:absolute;
+  top:15px;
+  left:0;
+  right:0;
+  text-align:center;
+  font-size:11px;
+  letter-spacing:2px;
+}
+.batbot-premium-ticket .batbot-premium-stamp:after{
+  content:"★  ★  ★";
+  position:absolute;
+  bottom:15px;
+  left:0;
+  right:0;
+  text-align:center;
+  font-size:11px;
+  letter-spacing:2px;
+}
+.batbot-premium-ticket .batbot-premium-stamp-label{
+  position:relative;
+  z-index:1;
+  width:116%;
+  padding:7px 2px;
+  border:1px solid currentColor;
+  background:currentColor;
+  color:#fff!important;
+  text-align:center;
+  font-size:9px;
+  font-weight:1000;
+  letter-spacing:.3px;
+  transform:rotate(-2deg);
+  white-space:nowrap;
+}
+.batbot-premium-ticket .batbot-premium-stamp.is-validated{
+  color:#087b49!important;
+}
+.batbot-premium-ticket .batbot-premium-stamp.is-failed{
+  color:#c62828!important;
+}
+.batbot-premium-ticket .batbot-premium-stamp.is-pending{
+  color:#946200!important;
+}
 /* BATBOT — lisibilité renforcée des pronostics Free et Premium */
 .batbot-free-ticket .batbot-free-ticket-pick{
   background:#e5f1fa!important;
@@ -10373,9 +10505,9 @@ async function loadPremiumDailyPredictions(options={}) {
           : 'En attente';
 
       return '<article class="batbot-free-ticket batbot-premium-ticket">' +
-        '<div class="batbot-free-ticket-brand"><img src="/assets/branding/batbot-pro.webp" alt="BATBOT PRO"><strong>BATBOT PRO</strong></div><div class="batbot-free-ticket-head">' +
+        '<div class="batbot-free-ticket-brand"><img src="/assets/branding/batbot-pro.webp" alt="BATBOT PRO"><strong>BATBOT PRO</strong><span class="batbot-premium-label">MEMBRE PREMIUM</span></div><div class="batbot-free-ticket-head">' +
           '<strong class="batbot-free-ticket-number">MATCH ' + (index + 1) + '</strong>' +
-          '<span class="batbot-free-ticket-status batbot-ticket-stamp" style="background:' + statusBg + ';color:' + statusColor + '">' + statusLabel + '</span>' +
+          '<span class="batbot-free-ticket-status batbot-premium-stamp ' + (validated ? 'is-validated' : failed ? 'is-failed' : 'is-pending') + '"><span class="batbot-premium-stamp-label">' + (validated ? 'VALIDÉ' : failed ? 'NON VALIDÉ' : 'EN ATTENTE') + '</span></span>' +
         '</div>' +
         '<div class="batbot-free-ticket-league">' + league + '</div>' +
         '<div class="batbot-free-ticket-teams">' +
