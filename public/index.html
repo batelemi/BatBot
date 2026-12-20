@@ -2149,6 +2149,93 @@ document.addEventListener("keydown",function(event){
 });
 </script>
 
+
+<style id="batbot-floating-contacts-style">
+#batbotFloatingContacts{
+  position:fixed;
+  left:18px;
+  bottom:calc(88px + env(safe-area-inset-bottom));
+  z-index:1200;
+  display:flex;
+  align-items:center;
+  gap:10px;
+}
+#batbotFloatingContacts .batbot-header-contact-item{
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  margin:0;
+}
+#batbotFloatingContacts .batbot-header-contact-item[hidden]{
+  display:none!important;
+}
+#batbotFloatingContacts a{
+  width:58px;
+  height:58px;
+  min-width:58px;
+  border-radius:50%;
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  background:#fff;
+  color:#111;
+  box-shadow:0 4px 16px rgba(0,0,0,.35);
+}
+#batbotFloatingContacts a svg{
+  width:29px;
+  height:29px;
+}
+</style>
+
+
+<style id="batbot-plus-links-style">
+.batbot-plus-section-title{
+  width:100%;
+  margin:18px 0 8px;
+  padding-top:13px;
+  border-top:1px solid rgba(255,255,255,.12);
+  color:#9fb5ca;
+  font-size:11px;
+  font-weight:900;
+  letter-spacing:1px;
+}
+.batbot-nav-actions #batbotSocialFooter{
+  display:block!important;
+  width:100%;
+  margin:0;
+  padding:8px 0;
+}
+.batbot-nav-actions #batbotSocialFooter .social-grid{
+  display:flex;
+  flex-wrap:wrap;
+  justify-content:flex-start;
+  gap:12px;
+}
+.batbot-nav-actions #batbotSocialFooter .social-icon-link{
+  width:46px;
+  height:46px;
+  flex-basis:46px;
+}
+.batbot-nav-actions #batbotSocialFooter .batbot-header-contact-item{
+  display:flex;
+  align-items:center;
+  gap:6px;
+}
+.batbot-nav-actions #batbotSocialFooter .batbot-header-contact-item[hidden]{
+  display:none!important;
+}
+.batbot-plus-apk-row{
+  width:100%;
+  margin:8px 0 12px;
+}
+.batbot-plus-apk-row .batbot-apk-header-button{
+  display:flex;
+  width:100%;
+  box-sizing:border-box;
+  justify-content:center;
+}
+</style>
+
 </head>
 
 <body>
@@ -9756,6 +9843,25 @@ document.addEventListener("keydown",function(event){
     if(!dashboard||dashboard.dataset.batbotNavigationReady==='1')return;
     dashboard.dataset.batbotNavigationReady='1';
 
+  const floatingContacts = document.createElement('div');
+  floatingContacts.id = 'batbotFloatingContacts';
+  floatingContacts.setAttribute('aria-label', 'Contacter BATBOT PRO');
+  document.body.appendChild(floatingContacts);
+
+  ['whatsappContact', 'telegramContact'].forEach(function(id){
+    const link = document.getElementById(id);
+    const item = link && link.closest('.batbot-header-contact-item');
+    if(item){
+      floatingContacts.appendChild(item);
+      const label = item.querySelector('small');
+      if(label) label.textContent = id === 'whatsappContact' ? 'WhatsApp' : 'Telegram';
+    }
+  });
+
+  const oldContacts = document.querySelector('#batbotAgentModal .batbot-header-contacts');
+  if(oldContacts && !oldContacts.children.length) oldContacts.remove();
+
+
     const findCard=function(matcher){
       const children=Array.from(dashboard.children);
       const topLevel=children.find(function(el){
@@ -10570,6 +10676,16 @@ async function loadPremiumDailyPredictions(options={}) {
 
 function closeSheet(){sheet.classList.remove('open');sheetBackdrop.classList.remove('open');}
     function renderSheet(key){
+      const existingSocialFooter=document.getElementById('batbotSocialFooter');
+      const socialModalContent=document.querySelector('#batbotSocialModal .batbot-icon-modal-content');
+      if(existingSocialFooter && sheet.contains(existingSocialFooter) && socialModalContent){
+        socialModalContent.appendChild(existingSocialFooter);
+      }
+      const existingApkLink=document.getElementById('batbotApkHeaderDownload');
+      const originalApkRow=document.querySelector('#batbotDailyMatchesCard .batbot-apk-download-row');
+      if(existingApkLink && sheet.contains(existingApkLink) && originalApkRow){
+        originalApkRow.appendChild(existingApkLink);
+      }
       const cfg=configs[key];
       if(!cfg){closeSheet();return;}
       sheet.innerHTML='<div class="batbot-nav-sheet-head"><i class="'+cfg.icon+'" aria-hidden="true"></i><div><strong>'+cfg.title+'</strong><small>'+cfg.subtitle+'</small></div></div><div class="batbot-nav-actions"></div>';
@@ -10612,6 +10728,34 @@ function closeSheet(){sheet.classList.remove('open');sheetBackdrop.classList.rem
       logout.className='batbot-nav-action danger';
       logout.innerHTML='<i class="fa-solid fa-right-from-bracket" aria-hidden="true"></i><span>Se déconnecter</span>';
       logout.addEventListener('click',function(){closeSheet();if(typeof window.logout==='function')window.logout();});
+
+      if(key==='more'){
+        const socialTitle=document.createElement('div');
+        socialTitle.className='batbot-plus-section-title';
+        socialTitle.textContent='RÉSEAUX SOCIAUX ET COMMUNAUTÉ';
+        actions.appendChild(socialTitle);
+
+        const socialFooter=document.getElementById('batbotSocialFooter');
+        const socialGrid=socialFooter?.querySelector('.social-grid');
+
+        if(socialGrid){
+          ['whatsappGroupLink','telegramGroupLink'].forEach(function(id){
+            const link=document.getElementById(id);
+            const item=link?.closest('.batbot-header-contact-item');
+            if(item)socialGrid.appendChild(item);
+          });
+          actions.appendChild(socialFooter);
+        }
+
+        const apkLink=document.getElementById('batbotApkHeaderDownload');
+        if(apkLink){
+          const apkRow=document.createElement('div');
+          apkRow.className='batbot-plus-apk-row';
+          apkRow.appendChild(apkLink);
+          actions.appendChild(apkRow);
+        }
+      }
+
       if(key==='more')actions.appendChild(logout);
       sheet.classList.add('open');
       sheetBackdrop.classList.add('open');
