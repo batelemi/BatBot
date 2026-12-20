@@ -1118,19 +1118,6 @@ button .batbot-ui-icon,.btn .batbot-ui-icon{margin-right:.28em}
   letter-spacing:-.5px;
   text-shadow:0 1px 2px rgba(0,0,0,.22);
 }
-/* Maillot SVG de secours : fond uniforme et rendu centré */
-.batbot-team-crest-fallback.batbot-jersey-svg-fallback{
-  background:#10243A!important;
-  border-radius:inherit!important;
-  text-shadow:none!important;
-}
-.batbot-team-crest-fallback.batbot-jersey-svg-fallback svg{
-  display:block;
-  width:100%;
-  height:100%;
-  max-width:100%;
-  max-height:100%;
-}
 
 .batbot-team-crest.batbot-crest-country-ci .batbot-team-crest-fallback{
   color:#102235;
@@ -5096,118 +5083,28 @@ function batBotLocalCompetitionLogoUrl(name){
   return map[key] ? "/football-logos/" + map[key] : "";
 }
 
-function batbotBuildJerseySvg(teamName,code,national){
-  const name=String(teamName||"football");
-  const country=String(code||"").toUpperCase();
-  const key=(national?"national:":"club:")+(national?country:name.trim().toLowerCase());
-
-  window.batBotJerseySvgCache=window.batBotJerseySvgCache||new Map();
-  const cache=window.batBotJerseySvgCache;
-  if(cache.has(key))return cache.get(key);
-
-  const storageKey="batbotJerseySvg_v1_"+key;
-  try{
-    const saved=localStorage.getItem(storageKey);
-    if(saved&&saved.startsWith("<svg")){
-      cache.set(key,saved);
-      return saved;
-    }
-  }catch(_){}
-
-  const countryColors={
-    CI:["#F77F00","#FFFFFF","#009A44"],
-    BF:["#E31B23","#009A44","#FCD116"],
-    GH:["#CE1126","#FCD116","#006B3F"],
-    NG:["#008751","#FFFFFF","#008751"],
-    FR:["#0055A4","#FFFFFF","#EF4135"],
-    IT:["#009246","#FFFFFF","#CE2B37"],
-    GB:["#012169","#FFFFFF","#C8102E"],
-    ES:["#AA151B","#F1BF00","#AA151B"],
-    DE:["#111111","#DD0000","#FFCE00"],
-    BR:["#009739","#FFDF00","#002776"],
-    AR:["#74ACDF","#FFFFFF","#74ACDF"],
-    SN:["#00853F","#FDEF42","#E31B23"],
-    MA:["#C1272D","#006233","#C1272D"],
-    JP:["#FFFFFF","#BC002D","#FFFFFF"]
-  };
-
-  let c1,c2,c3;
-  if(national&&countryColors[country]){
-    [c1,c2,c3]=countryColors[country];
-  }else{
-    const seed=name||country||"football";
-    let hash=0;
-    for(let i=0;i<seed.length;i++){
-      hash=((hash<<5)-hash+seed.charCodeAt(i))|0;
-    }
-    const hue=Math.abs(hash)%360;
-    c1="hsl("+hue+",78%,43%)";
-    c2="hsl("+((hue+38)%360)+",76%,70%)";
-    c3="hsl("+((hue+190)%360)+",65%,24%)";
-  }
-
-  const svg='<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40" aria-hidden="true">'
-    +'<path d="M13 4 5 9 1 18 9 22 12 17 12 36 28 36 28 17 31 22 39 18 35 9 27 4 23 8 17 8Z" fill="'+c1+'" stroke="'+c3+'" stroke-width="1.4" stroke-linejoin="round"/>'
-    +'<path d="M17 8H23V35H17Z" fill="'+c2+'"/>'
-    +'<path d="M15 4Q20 13 25 4L23 8H17Z" fill="'+c3+'"/>'
-    +'</svg>';
-
-  cache.set(key,svg);
-  if(cache.size>100){
-    const first=cache.keys().next().value;
-    cache.delete(first);
-  }
-  try{
-    localStorage.setItem(storageKey,svg);
-    const keys=[];
-    for(let i=0;i<localStorage.length;i++){
-      const k=localStorage.key(i);
-      if(k&&k.startsWith("batbotJerseySvg_v1_"))keys.push(k);
-    }
-    while(keys.length>100){
-      localStorage.removeItem(keys.shift());
-    }
-  }catch(_){}
-  return svg;
-}
-
-function batbotFallbackJerseySvg(img){
-  const wrapper=img&&img.parentElement;
-  const fallback=wrapper&&wrapper.querySelector(".batbot-team-crest-fallback");
-  if(!fallback)return false;
-
-  const code=String(img.dataset.countryCode||"").toUpperCase();
-  const national=wrapper.classList.contains("batbot-crest-national-flag")
-    ||wrapper.className.includes("batbot-crest-country-");
-  fallback.classList.add("batbot-jersey-svg-fallback");
-  fallback.innerHTML=batbotBuildJerseySvg(img.dataset.teamName||code,code,national);
-  fallback.style.setProperty("display","flex","important");
-  return true;
+function batbotTeamInitials(name){
+  return String(name||"Équipe").trim().split(/\s+/).filter(Boolean)
+    .slice(0,2).map(part=>part[0]).join("").toUpperCase()||"?";
 }
 
 function batbotHideTeamImage(img){
-  img.onerror=null;
-  img.style.setProperty("display","none","important");
-  if(img.nextElementSibling){
-    img.nextElementSibling.style.setProperty("display","flex","important");
-  }
-}
-function batbotLocalTeamImageFallback(img){
   if(!img)return;
-  const rendered=batbotFallbackJerseySvg(img);
   img.onerror=null;
   img.style.setProperty("display","none","important");
-  if(!rendered&&img.nextElementSibling){
-    img.nextElementSibling.style.setProperty("display","flex","important");
-  }
+  const fallback=img.parentElement&&img.parentElement.querySelector(".batbot-team-crest-fallback");
+  if(fallback)fallback.style.setProperty("display","flex","important");
+}
+
+function batbotLocalTeamImageFallback(img){
+  batbotHideTeamImage(img);
 }
 
 function renderBatBotTeamFlag(value,teamName,countryCode,teamId,teamMetadata){
   const raw=String(value||"").trim();
   const meta=teamMetadata&&typeof teamMetadata==="object"?teamMetadata:{};
   const name=String(teamName||"Équipe");
-  const initials=name.trim().split(/\s+/).filter(Boolean)
-    .slice(0,2).map(part=>part[0]).join("").toUpperCase()||"?";
+  const initials=batbotTeamInitials(name);
 
   const explicitNational=typeof meta.is_national==="boolean"
     ?meta.is_national
@@ -5219,8 +5116,8 @@ function renderBatBotTeamFlag(value,teamName,countryCode,teamId,teamMetadata){
     meta.country_code||meta.countryCode||meta.country_iso||
     meta.countryIso||meta.geo||countryCode||""
   ).trim().toUpperCase();
-
   const validCode=/^[A-Z]{2}$/.test(code)?code:"";
+
   const nationalClass=explicitNational
     ?" batbot-crest-national-flag"+(validCode?" batbot-crest-country-"+validCode.toLowerCase():"")
     :" batbot-crest-club";
@@ -5248,13 +5145,6 @@ function renderBatBotTeamFlag(value,teamName,countryCode,teamId,teamMetadata){
     "al khaleej":"al-khaleej","al-khaleej":"al-khaleej"
   };
 
-  let teamHash=0;
-  for(let i=0;i<clubKey.length;i++){
-    teamHash=((teamHash<<5)-teamHash+clubKey.charCodeAt(i))|0;
-  }
-  const hue=Math.abs(teamHash)%360;
-  const fallbackStyle=' style="--batbot-fallback-bg:linear-gradient(135deg,hsl('+hue+',78%,43%),hsl('+((hue+32)%360)+',72%,25%));--batbot-fallback-text:#FFFFFF"';
-
   let imageUrl="";
   if(explicitNational){
     if(validCode){
@@ -5272,20 +5162,19 @@ function renderBatBotTeamFlag(value,teamName,countryCode,teamId,teamMetadata){
     ?" batbot-club-"+clubAliases[clubKey]
     :"";
   const classes="batbot-team-crest"+nationalClass+clubClass;
-  const fallbackSvg=batbotBuildJerseySvg(name,validCode,explicitNational);
+  const fallbackStyle=' style="background:#24384d;color:#fff;font-weight:900;font-size:13px"';
 
   if(imageUrl){
-    return '<span class="'+classes+'"'+(explicitNational?'':' '+fallbackStyle.trim())+'>'
+    return '<span class="'+classes+'">'
       +'<img src="'+escapeHtml(imageUrl)+'" alt="'+escapeHtml(name)+'" loading="lazy"'
-      +' data-team-name="'+escapeHtml(name)+'" data-country-code="'+escapeHtml(validCode)+'"'
       +' onerror="batbotLocalTeamImageFallback(this)">'
-      +'<span class="batbot-team-crest-fallback batbot-jersey-svg-fallback" aria-hidden="true" style="display:none">'
-      +fallbackSvg+'</span></span>';
+      +'<span class="batbot-team-crest-fallback" aria-hidden="true" style="display:none;align-items:center;justify-content:center">'
+      +escapeHtml(initials)+'</span></span>';
   }
 
-  return '<span class="'+classes+'"'+(explicitNational?'':' '+fallbackStyle.trim())+' aria-label="'+escapeHtml(name)+'">'
-    +'<span class="batbot-team-crest-fallback batbot-jersey-svg-fallback" aria-hidden="true" style="display:flex">'
-    +fallbackSvg+'</span></span>';
+  return '<span class="'+classes+'"'+fallbackStyle+' aria-label="'+escapeHtml(name)+'">'
+    +'<span class="batbot-team-crest-fallback" aria-hidden="true" style="display:flex;align-items:center;justify-content:center">'
+    +escapeHtml(initials)+'</span></span>';
 }
 
 function renderBatBotAIResult(raw,modelData){
@@ -9434,6 +9323,58 @@ document.addEventListener("keydown",function(event){
   overflow-wrap:anywhere;
 }
 
+/* BATBOT — initiales neutres dans les tickets Free et Premium */
+.batbot-free-ticket-teams .batbot-team-crest-fallback{
+  display:flex!important;
+  align-items:center!important;
+  justify-content:center!important;
+  width:100%!important;
+  height:100%!important;
+  border-radius:inherit!important;
+  background:#24384d!important;
+  color:#ffffff!important;
+  font-size:13px!important;
+  font-weight:900!important;
+  line-height:1!important;
+  letter-spacing:0!important;
+  text-shadow:none!important;
+  box-sizing:border-box!important;
+}
+
+/* BATBOT — tampon professionnel des tickets Free et Premium */
+.batbot-ticket-stamp{
+  display:inline-flex;
+  align-items:center;
+  justify-content:center;
+  max-width:100%;
+  padding:8px 11px!important;
+  border:2px solid currentColor;
+  border-radius:5px!important;
+  font-size:9px!important;
+  font-weight:1000!important;
+  line-height:1.35;
+  letter-spacing:.55px;
+  text-align:center;
+  white-space:normal!important;
+  transform:rotate(-2deg);
+  box-shadow:0 2px 8px rgba(0,0,0,.18);
+}
+.batbot-ticket-stamp[style*="#34D399"]{
+  border-color:#34D399;
+  background:rgba(5,100,62,.18)!important;
+  color:#34D399!important;
+}
+.batbot-ticket-stamp[style*="#F87171"]{
+  border-color:#F87171;
+  background:rgba(127,29,29,.18)!important;
+  color:#F87171!important;
+}
+.batbot-ticket-stamp[style*="#FBBF24"]{
+  border-color:#FBBF24;
+  background:rgba(120,78,10,.18)!important;
+  color:#FBBF24!important;
+}
+
 /* BATBOT — badges des équipes dans les tickets Free et Premium */
 .batbot-free-ticket-team-content{
   display:flex;
@@ -10183,8 +10124,8 @@ document.getElementById('headerNotificationsButton')?.addEventListener('click',f
         target.innerHTML=picks.map((pick,index)=>{
           const validated=pick.status==='validated';
           const failed=pick.status==='not_validated';
-          const statusLabel=validated?'VALIDÉ':failed?'NON VALIDÉ':'EN ATTENTE';
-          const statusColor=validated?'#38BDF8':failed?'#F87171':'#FBBF24';
+          const statusLabel=validated?'✓ PRONOSTIC VALIDÉ AVEC SUCCÈS':failed?'✕ PRONOSTIC NON VALIDÉ':'… PRONOSTIC EN ATTENTE';
+          const statusColor=validated?'#34D399':failed?'#F87171':'#FBBF24';
           const statusBg=validated?'rgba(14,165,233,.13)':failed?'rgba(239,68,68,.12)':'rgba(245,158,11,.12)';
 
           const homeValue=typeof pick.homeTeam==='string'?pick.homeTeam:(pick.homeTeam?.name||pick.homeTeam?.team?.name||'Domicile');
@@ -10216,7 +10157,7 @@ document.getElementById('headerNotificationsButton')?.addEventListener('click',f
           return '<article class="batbot-free-ticket">'+
             '<div class="batbot-free-ticket-head">'+
               '<strong class="batbot-free-ticket-number">MATCH '+(index+1)+'</strong>'+
-              '<span class="batbot-free-ticket-status" style="background:'+statusBg+';color:'+statusColor+'">'+statusLabel+'</span>'+
+              '<span class="batbot-free-ticket-status batbot-ticket-stamp" style="background:'+statusBg+';color:'+statusColor+'">'+statusLabel+'</span>'+
             '</div>'+
             '<div class="batbot-free-ticket-league">'+league+'</div>'+
             '<div class="batbot-free-ticket-teams">'+
@@ -10300,8 +10241,8 @@ async function loadPremiumDailyPredictions(options={}) {
     target.innerHTML = picks.map((pick, index) => {
       const validated = pick.status === 'validated';
       const failed = pick.status === 'not_validated';
-      const statusLabel = validated ? 'VALIDÉ' : failed ? 'NON VALIDÉ' : 'EN ATTENTE';
-      const statusColor = validated ? '#38BDF8' : failed ? '#F87171' : '#FBBF24';
+      const statusLabel = validated ? '✓ PRONOSTIC VALIDÉ AVEC SUCCÈS' : failed ? '✕ PRONOSTIC NON VALIDÉ' : '… PRONOSTIC EN ATTENTE';
+      const statusColor = validated ? '#34D399' : failed ? '#F87171' : '#FBBF24';
       const statusBg = validated ? 'rgba(14,165,233,.13)' : failed ? 'rgba(239,68,68,.12)' : 'rgba(245,158,11,.12)';
 
       const homeValue = typeof pick.homeTeam === 'string' ? pick.homeTeam : (pick.homeTeam?.name || 'Domicile');
@@ -10336,7 +10277,7 @@ async function loadPremiumDailyPredictions(options={}) {
       return '<article class="batbot-free-ticket batbot-premium-ticket">' +
         '<div class="batbot-free-ticket-head">' +
           '<strong class="batbot-free-ticket-number">MATCH ' + (index + 1) + '</strong>' +
-          '<span class="batbot-free-ticket-status" style="background:' + statusBg + ';color:' + statusColor + '">' + statusLabel + '</span>' +
+          '<span class="batbot-free-ticket-status batbot-ticket-stamp" style="background:' + statusBg + ';color:' + statusColor + '">' + statusLabel + '</span>' +
         '</div>' +
         '<div class="batbot-free-ticket-league">' + league + '</div>' +
         '<div class="batbot-free-ticket-teams">' +
@@ -10352,7 +10293,6 @@ async function loadPremiumDailyPredictions(options={}) {
           '</div>' +
         '</div>' +
         '<div class="batbot-free-ticket-info">' +
-          '<div class="batbot-free-ticket-info-row"><span>Cote théorique</span><strong>' + oddsLabel + '</strong></div>' +
           '<div class="batbot-free-ticket-info-row"><span>Coup d’envoi</span><strong>' + kickoff + '</strong></div>' +
           '<div class="batbot-free-ticket-info-row"><span>Score</span><strong>' + escapeHtml(score) + '</strong></div>' +
         '</div>' +
