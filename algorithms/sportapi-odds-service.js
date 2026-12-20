@@ -574,16 +574,30 @@ async function analyzeSportApiMatches(fixtures, options = {}) {
       homeTeam: {
         id: String(homeId),
         name: homeName,
-        logo: fixture?.teams?.home?.logo || fixture?.teams?.home?.flag || null,
-        flag: fixture?.teams?.home?.flag || fixture?.teams?.home?.logo || null,
-        slug: fixture?.teams?.home?.slug || null
+        logo: fixture?.teams?.home?.logo || null,
+        flag: fixture?.teams?.home?.flag || null,
+        slug: fixture?.teams?.home?.slug || null,
+        country_code: fixture?.teams?.home?.country_code || null,
+        country: fixture?.teams?.home?.country || null,
+        geo: fixture?.teams?.home?.geo || null,
+        short_name: fixture?.teams?.home?.short_name || null,
+        team_type: fixture?.teams?.home?.team_type || null,
+        is_national: typeof fixture?.teams?.home?.is_national === 'boolean'
+          ? fixture.teams.home.is_national : null
       },
       awayTeam: {
         id: String(awayId),
         name: awayName,
-        logo: fixture?.teams?.away?.logo || fixture?.teams?.away?.flag || null,
-        flag: fixture?.teams?.away?.flag || fixture?.teams?.away?.logo || null,
-        slug: fixture?.teams?.away?.slug || null
+        logo: fixture?.teams?.away?.logo || null,
+        flag: fixture?.teams?.away?.flag || null,
+        slug: fixture?.teams?.away?.slug || null,
+        country_code: fixture?.teams?.away?.country_code || null,
+        country: fixture?.teams?.away?.country || null,
+        geo: fixture?.teams?.away?.geo || null,
+        short_name: fixture?.teams?.away?.short_name || null,
+        team_type: fixture?.teams?.away?.team_type || null,
+        is_national: typeof fixture?.teams?.away?.is_national === 'boolean'
+          ? fixture.teams.away.is_national : null
       },
       stats: { home: homeStats, away: awayStats },
       model,
