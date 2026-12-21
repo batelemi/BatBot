@@ -58,6 +58,13 @@ async function enqueuePersonalNotification(userId, eventKey, title, body) {
     body,
     PUSH_URL
   ]);
+
+  // Déclenche immédiatement l'envoi sans bloquer la création de la notification.
+  setImmediate(() => {
+    processPersonalPushOutbox().catch(error => {
+      console.error('[PERSONAL PUSH] Envoi immédiat impossible :', error.message);
+    });
+  });
 }
 
 async function enqueueWelcomeNotification(userId) {
