@@ -9893,6 +9893,16 @@ document.addEventListener("keydown",function(event){
   const oldContacts = document.querySelector('#batbotAgentModal .batbot-header-contacts');
   if(oldContacts && !oldContacts.children.length) oldContacts.remove();
 
+  const syncFloatingContactsVisibility = function(){
+    floatingContacts.style.display = dashboard.classList.contains('hidden') ? 'none' : 'flex';
+  };
+  syncFloatingContactsVisibility();
+
+  const contactsVisibilityObserver = new MutationObserver(syncFloatingContactsVisibility);
+  contactsVisibilityObserver.observe(dashboard, {
+    attributes: true,
+    attributeFilter: ['class']
+  });
 
     const findCard=function(matcher){
       const children=Array.from(dashboard.children);
