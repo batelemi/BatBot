@@ -1,0 +1,291 @@
+'use strict';
+
+const { sendPushNotificationDetailed } = require('./firebase-push');
+let databasePool = null;
+let scheduler = null;
+
+const PUSH_URL = 'https://www.batbot.pro/';
+
+async function initializePersonalPushNotifications(pool) {
+  if (!pool || typeof pool.query !== 'function') {
+    throw new Error('Connexion PostgreSQL invalide pour les notifications personnelles.');
+  }
+
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS batbot_personal_push_outbox (
+      id BIGSERIAL PRIMARY KEY,
+      user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      event_key TEXT NOT NULL UNIQUE,
+      title TEXT NOT NULL,
+      body TEXT NOT NULL,
+      url TEXT NOT NULL DEFAULT '${PUSH_URL}',
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      sent_at TIMESTAMPTZ
+    )
+  `);
+
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS batbot_personal_push_deliveries (
+      id BIGSERIAL PRIMARY KEY,
+      outbox_id BIGINT NOT NULL REFERENCES batbot_personal_push_outbox(id) ON DELETE CASCADE,
+      push_token_id BIGINT NOT NULL REFERENCES batbot_push_tokens(id) ON DELETE CASCADE,
+      attempts INTEGER NOT NULL DEFAULT 0,
+      last_error TEXT,
+      sent_at TIMESTAMPTZ,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      UNIQUE (outbox_id, push_token_id)
+    )
+  `);
+
+  databasePool = pool;
+  console.log('BATBOT : notifications personnelles initialisées.');
+}
+
+async function enqueuePersonalNotification(userId, eventKey, title, body) {
+  if (!databasePool) {
+    throw new Error('Notifications personnelles non initialisées.');
+  }
+
+  await databasePool.query(`
+    INSERT INTO batbot_personal_push_outbox
+      (user_id, event_key, title, body, url)
+    VALUES ($1, $2, $3, $4, $5)
+    ON CONFLICT (event_key) DO NOTHING
+  `, [
+    userId,
+    eventKey,
+    title,
+    body,
+    PUSH_URL
+  ]);
+}
+
+async function enqueueWelcomeNotification(userId) {
+  if (!databasePool) {
+    throw new Error('Notifications personnelles non initialisées.');
+  }
+
+  const result = await databasePool.query(
+    'SELECT premium_until FROM users WHERE id = $1',
+    [userId]
+  );
+
+  if (!result.rows.length) return;
+
+  const premiumActive = result.rows[0].premium_until &&
+    new Date(result.rows[0].premium_until) > new Date();
+
+  const title = premiumActive
+    ? 'Bienvenue sur BATBOT PRO Premium !'
+    : 'Bienvenue sur BATBOT PRO !';
+
+  const body = premiumActive
+    ? 'Félicitations ! Votre accès Premium est actif. Profitez de vos publications Premium et gratuites.'
+    : 'Votre compte est prêt ! Découvrez les pronostics gratuits et les publications Premium de BATBOT PRO.';
+
+  await enqueuePersonalNotification(
+    userId,
+    `welcome:${userId}`,
+    title,
+    body
+  );
+}
+
+async function enqueuePremiumActivationNotification(userId, premiumUntil) {
+  const expiration = new Date(premiumUntil);
+
+  const dateLabel = expiration.toLocaleDateString('fr-FR', {
+    timeZone: 'Africa/Abidjan'
+  });
+
+  await enqueuePersonalNotification(
+    userId,
+    `premium-activation:${userId}:${expiration.toISOString()}`,
+    'Abonnement Premium activé !',
+    `Félicitations ! Votre accès Premium est actif jusqu'au ${dateLabel}. Profitez de vos publications Premium.`
+  );
+}
+
+async function enqueueExpirationReminders() {
+  if (!databasePool) return;
+
+  const result = await databasePool.query(`
+    SELECT id, premium_until,
+      (premium_until AT TIME ZONE 'Africa/Abidjan')::date
+        - (NOW() AT TIME ZONE 'Africa/Abidjan')::date AS days_left
+    FROM users
+    WHERE premium_until IS NOT NULL
+      AND premium_until > NOW()
+      AND (
+        (premium_until AT TIME ZONE 'Africa/Abidjan')::date
+        - (NOW() AT TIME ZONE 'Africa/Abidjan')::date
+      ) IN (3, 1, 0)
+      AND (NOW() AT TIME ZONE 'Africa/Abidjan')::time >= TIME '09:00'
+  `);
+
+  for (const user of result.rows) {
+    const days = Number(user.days_left);
+    const expiration = new Date(user.premium_until).toISOString();
+
+    const body = days === 3
+      ? 'Votre abonnement Premium expire dans 3 jours. Pensez à le renouveler pour conserver vos avantages.'
+      : days === 1
+        ? 'Attention ! Votre abonnement Premium expire demain. Renouvelez-le pour continuer à profiter de vos avantages.'
+        : 'Votre abonnement Premium expire aujourd’hui. Renouvelez-le pour conserver vos avantages.';
+
+    await enqueuePersonalNotification(
+      user.id,
+      `premium-expiration:${user.id}:${expiration}:J-${days}`,
+      'Rappel de votre abonnement Premium',
+      body
+    );
+  }
+}
+
+async function processPersonalPushOutbox() {
+  if (!databasePool) return;
+
+  const client = await databasePool.connect();
+  let locked = false;
+
+  try {
+    const lock = await client.query(
+      'SELECT pg_try_advisory_lock($1) AS locked',
+      [728451906]
+    );
+
+    locked = lock.rows[0]?.locked === true;
+    if (!locked) return;
+
+    const events = await client.query(`
+      SELECT id, user_id, title, body, url
+      FROM batbot_personal_push_outbox
+      WHERE sent_at IS NULL
+      ORDER BY id
+      LIMIT 50
+    `);
+
+    for (const event of events.rows) {
+      const tokens = await client.query(`
+        SELECT id
+        FROM batbot_push_tokens
+        WHERE user_id = $1
+      `, [event.user_id]);
+
+      if (!tokens.rows.length) continue;
+
+      for (const token of tokens.rows) {
+        await client.query(`
+          INSERT INTO batbot_personal_push_deliveries
+            (outbox_id, push_token_id)
+          VALUES ($1, $2)
+          ON CONFLICT (outbox_id, push_token_id) DO NOTHING
+        `, [event.id, token.id]);
+      }
+
+      const pending = await client.query(`
+        SELECT d.id, d.push_token_id, t.token
+        FROM batbot_personal_push_deliveries d
+        JOIN batbot_push_tokens t ON t.id = d.push_token_id
+        WHERE d.outbox_id = $1
+          AND d.sent_at IS NULL
+            AND d.attempts < 10
+        ORDER BY d.id
+      `, [event.id]);
+
+      for (const delivery of pending.rows) {
+        try {
+          const result = await sendPushNotificationDetailed(
+            delivery.token,
+            event.title,
+            event.body,
+            event.url
+          );
+
+          if (result.invalidToken) {
+            await client.query(
+              'DELETE FROM batbot_push_tokens WHERE id = $1',
+              [delivery.push_token_id]
+            );
+
+            console.log('[PUSH] Jeton Firebase invalide supprimé.');
+            continue;
+          }
+
+          await client.query(`
+            UPDATE batbot_personal_push_deliveries
+            SET attempts = attempts + 1,
+                sent_at = CASE WHEN $2 THEN NOW() ELSE sent_at END,
+                last_error = $3
+            WHERE id = $1
+          `, [
+            delivery.id,
+            result.success,
+            result.success ? null : result.error
+          ]);
+        } catch (error) {
+          await client.query(`
+            UPDATE batbot_personal_push_deliveries
+            SET attempts = attempts + 1, last_error = $2
+            WHERE id = $1
+          `, [
+            delivery.id,
+            String(error.message || error).slice(0, 500)
+          ]);
+        }
+      }
+
+      await client.query(`
+        UPDATE batbot_personal_push_outbox o
+        SET sent_at = NOW()
+        WHERE o.id = $1
+          AND EXISTS (
+            SELECT 1
+            FROM batbot_personal_push_deliveries d
+            WHERE d.outbox_id = o.id
+          )
+          AND NOT EXISTS (
+            SELECT 1
+            FROM batbot_personal_push_deliveries d
+            WHERE d.outbox_id = o.id
+              AND d.sent_at IS NULL
+            AND d.attempts < 10
+          )
+      `, [event.id]);
+    }
+  } catch (error) {
+    console.error('[PERSONAL PUSH] Erreur :', error.message);
+  } finally {
+    if (locked) {
+      try {
+        await client.query('SELECT pg_advisory_unlock($1)', [728451906]);
+      } catch (_) {}
+    }
+    client.release();
+  }
+}
+
+function startPersonalPushScheduler() {
+  if (scheduler) return;
+
+  scheduler = setInterval(async () => {
+    try {
+      await enqueueExpirationReminders();
+      await processPersonalPushOutbox();
+    } catch (error) {
+      console.error('[PERSONAL PUSH] Programmateur :', error.message);
+    }
+  }, 60 * 1000);
+
+  scheduler.unref();
+
+  console.log('BATBOT : programmateur des notifications personnelles actif.');
+}
+
+module.exports = {
+  initializePersonalPushNotifications,
+  enqueueWelcomeNotification,
+  enqueuePremiumActivationNotification,
+  processPersonalPushOutbox,
+  startPersonalPushScheduler
+};

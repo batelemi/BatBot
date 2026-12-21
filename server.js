@@ -4,6 +4,7 @@ if (process.env.DATABASE_URL && !process.env.PGSSL) {
 }
 
 const { initializeFirebasePush, sendPushNotification } = require("./algorithms/firebase-push");
+const { initializePersonalPushNotifications, enqueueWelcomeNotification, enqueuePremiumActivationNotification, startPersonalPushScheduler } = require("./algorithms/personal-push-notifications");
 const express = require("express");
 const session = require("express-session");
 
@@ -518,6 +519,9 @@ app.post("/api/register", async (req, res) => {
     );
 
     req.session.userId = userId;
+    void enqueueWelcomeNotification(userId).catch(error => {
+      console.error("BATBOT PUSH: bienvenue impossible:", error.message);
+    });
     res.status(201).json({
       message: "Compte créé avec succès.",
       user: userView(user)
@@ -1633,6 +1637,7 @@ async function resolvePaymentRequest(id, status, adminNote = "") {
       const until = new Date(
         currentUntil.getTime() + durationDays * 24 * 60 * 60 * 1000
       ).toISOString();
+      request.activatedPremiumUntil = until;
 
       await client.query(
         "UPDATE users SET premium_started_at=$1, premium_until=$2 WHERE id=$3",
@@ -1670,6 +1675,15 @@ async function resolvePaymentRequest(id, status, adminNote = "") {
     }
 
     await client.query("COMMIT");
+
+    if (status === "accepted" && request.activatedPremiumUntil) {
+      void enqueuePremiumActivationNotification(
+        request.user_id,
+        request.activatedPremiumUntil
+      ).catch(error => {
+        console.error("BATBOT PUSH: activation Premium impossible:", error.message);
+      });
+    }
 
     return {
       ok: true,
@@ -2038,6 +2052,12 @@ app.post("/api/admin/subscription", requireAdmin, async (req, res) => {
 
   if (!result.rowCount) {
     return res.status(404).json({ error: "Utilisateur introuvable." });
+  }
+
+  if (active) {
+    void enqueuePremiumActivationNotification(id, until).catch(error => {
+      console.error("BATBOT PUSH: activation Premium admin impossible:", error.message);
+    });
   }
 
   res.json({
@@ -4738,6 +4758,8 @@ async function startServer() {
     await initializeUserProfile();
     initializeFirebasePush();
     await initializePushNotifications();
+    await initializePersonalPushNotifications(pool);
+    startPersonalPushScheduler();
     await initializeBookmakers();
     await initializeSportApiQuota(pool);
     await initializeFreePredictionIp(pool);

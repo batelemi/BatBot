@@ -1,6 +1,6 @@
 'use strict';
 
-const { sendPushNotification } = require('./firebase-push');
+const { sendPushNotificationDetailed } = require('./firebase-push');
 
 const {
   getAbidjanDate,
@@ -657,38 +657,49 @@ async function processPremiumPushOutbox() {
         JOIN batbot_push_tokens t ON t.id = d.push_token_id
         WHERE d.outbox_id = $1
           AND d.sent_at IS NULL
+          AND d.attempts < 10
         ORDER BY d.id
       `, [event.id]);
 
       for (const delivery of pending.rows) {
         try {
-          const sent = await sendPushNotification(
+          const result = await sendPushNotificationDetailed(
             delivery.token,
             event.title,
             event.body,
             event.url
           );
 
-          if (sent) {
-            await client.query(`
-              UPDATE batbot_premium_push_deliveries
-              SET sent_at = NOW(), attempts = attempts + 1, last_error = NULL
-              WHERE id = $1
-            `, [delivery.id]);
-          } else {
-            await client.query(`
-              UPDATE batbot_premium_push_deliveries
-              SET attempts = attempts + 1,
-                  last_error = 'Firebase indisponible ou envoi refusé'
-              WHERE id = $1
-            `, [delivery.id]);
+          if (result.invalidToken) {
+            await client.query(
+              'DELETE FROM batbot_push_tokens WHERE id = $1',
+              [delivery.push_token_id]
+            );
+
+            console.log('[PUSH] Jeton Firebase invalide supprimé.');
+            continue;
           }
+
+          await client.query(`
+            UPDATE batbot_premium_push_deliveries
+            SET sent_at = CASE WHEN $2 THEN NOW() ELSE sent_at END,
+                attempts = attempts + 1,
+                last_error = $3
+            WHERE id = $1
+          `, [
+            delivery.id,
+            result.success,
+            result.success ? null : result.error
+          ]);
         } catch (error) {
           await client.query(`
             UPDATE batbot_premium_push_deliveries
             SET attempts = attempts + 1, last_error = $2
             WHERE id = $1
-          `, [delivery.id, String(error.message || error).slice(0, 500)]);
+          `, [
+            delivery.id,
+            String(error.message || error).slice(0, 500)
+          ]);
         }
       }
 
@@ -703,6 +714,7 @@ async function processPremiumPushOutbox() {
           AND NOT EXISTS (
             SELECT 1 FROM batbot_premium_push_deliveries d
             WHERE d.outbox_id = o.id AND d.sent_at IS NULL
+          AND d.attempts < 10
           )
       `, [event.id]);
     }

@@ -28,8 +28,10 @@ function initializeFirebasePush() {
   }
 }
 
-async function sendPushNotification(token, title, body, url) {
-  if (!messaging) return false;
+async function sendPushNotificationDetailed(token, title, body, url) {
+  if (!messaging) {
+    return { success: false, invalidToken: false, error: "Firebase indisponible" };
+  }
 
   try {
     await messaging.send({
@@ -37,14 +39,36 @@ async function sendPushNotification(token, title, body, url) {
       notification: { title, body },
       data: { url: String(url || "https://www.batbot.pro/") }
     });
-    return true;
+
+    return { success: true, invalidToken: false, error: null };
   } catch (error) {
-    console.error("Erreur envoi notification Firebase:", error.code || error.message);
-    return false;
+    const invalidCodes = [
+      "messaging/invalid-registration-token",
+      "messaging/registration-token-not-registered"
+    ];
+
+    const invalidToken = invalidCodes.includes(error.code);
+
+    console.error(
+      "Erreur envoi notification Firebase:",
+      error.code || error.message
+    );
+
+    return {
+      success: false,
+      invalidToken,
+      error: error.code || error.message
+    };
   }
+}
+
+async function sendPushNotification(token, title, body, url) {
+  const result = await sendPushNotificationDetailed(token, title, body, url);
+  return result.success;
 }
 
 module.exports = {
   initializeFirebasePush,
-  sendPushNotification
+  sendPushNotification,
+  sendPushNotificationDetailed
 };
