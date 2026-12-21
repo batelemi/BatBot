@@ -14,13 +14,13 @@ function initializeFirebasePush() {
     const serviceAccount = JSON.parse(serviceAccountJson);
     console.log("FIREBASE DIAGNOSTIC:", { fields: Object.keys(serviceAccount), privateKeyPresent: typeof serviceAccount.private_key === "string" && serviceAccount.private_key.length > 0, clientEmailPresent: typeof serviceAccount.client_email === "string" && serviceAccount.client_email.length > 0 });
 
-    if (!admin.apps.length) {
+    if (admin.getApps().length === 0) {
       admin.initializeApp({
-        credential: admin.credential.cert(serviceAccount)
+        credential: admin.cert(serviceAccount)
       });
     }
 
-    messaging = admin.messaging();
+    messaging = require("firebase-admin/messaging").getMessaging(admin.getApp());
     console.log("Firebase Push initialisé.");
     return true;
   } catch (error) {
