@@ -1,6 +1,9 @@
 package com.batbot.app;
 
 import android.app.Activity;
+import android.Manifest;
+import android.content.pm.PackageManager;
+import android.os.Build;
 import android.app.DownloadManager;
 import android.os.Bundle;
 import android.content.Context;
@@ -245,6 +248,14 @@ public class MainActivity extends Activity {
     }
 
 
+    private void requestNotificationPermission() {
+        if (Build.VERSION.SDK_INT >= 33) {
+            if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 1001);
+            }
+        }
+    }
+
     private void registerPushTokenInWebView() {
         if (webView == null) return;
 
@@ -453,6 +464,7 @@ public class MainActivity extends Activity {
         webView.setOverScrollMode(View.OVER_SCROLL_NEVER);
 
         setContentView(webView);
+        requestNotificationPermission();
 
         if (savedInstanceState == null) {
             webView.loadUrl("https://www.batbot.pro/");
