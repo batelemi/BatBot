@@ -579,7 +579,7 @@ async function updatePremiumDailyPickResults() {
           ].join(':');
 
           const title = 'Pronostic Premium validé !';
-          const body = `${pick.homeTeam || 'Équipe domicile'} - ${pick.awayTeam || 'Équipe extérieure'} : pronostic ${pick.market?.name || pick.market?.code || 'Premium'} validé.`;
+          const body = `${pick.homeTeam?.name || 'Équipe domicile'} - ${pick.awayTeam?.name || 'Équipe extérieure'} : pronostic ${pick.market?.name || pick.market?.code || 'Premium'} validé.`;
 
           await client.query(`
             INSERT INTO batbot_premium_push_outbox
