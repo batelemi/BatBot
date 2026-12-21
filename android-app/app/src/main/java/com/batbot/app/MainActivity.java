@@ -25,6 +25,7 @@ import android.view.View;
 import android.view.Window;
 import android.view.WindowManager;
 import android.widget.Toast;
+import com.google.firebase.messaging.FirebaseMessaging;
 
 public class MainActivity extends Activity {
 
@@ -52,6 +53,30 @@ public class MainActivity extends Activity {
                     shareWithPlatform(platform, message, false);
                 }
             });
+        }
+
+        @JavascriptInterface
+        public String getFcmToken() {
+            return getSharedPreferences("batbot_device", MODE_PRIVATE)
+                .getString("fcm_token", "");
+        }
+
+        @JavascriptInterface
+        public String getDeviceId() {
+            android.content.SharedPreferences prefs =
+                getSharedPreferences("batbot_device", MODE_PRIVATE);
+
+            String deviceId = prefs.getString("device_id", null);
+
+            if (deviceId == null || deviceId.trim().isEmpty()) {
+                deviceId = java.util.UUID.randomUUID().toString();
+
+                prefs.edit()
+                    .putString("device_id", deviceId)
+                    .apply();
+            }
+
+            return deviceId;
         }
     }
 
@@ -219,12 +244,42 @@ public class MainActivity extends Activity {
         return openExternalUrl(url);
     }
 
+
+    private void registerPushTokenInWebView() {
+        if (webView == null) return;
+
+        String token = getSharedPreferences("batbot_device", MODE_PRIVATE)
+            .getString("fcm_token", "");
+
+        if (token == null || token.trim().isEmpty()) return;
+
+        String safeToken = org.json.JSONObject.quote(token);
+
+        String script =
+            "fetch('/api/push/register', {" +
+            "method: 'POST'," +
+            "credentials: 'include'," +
+            "headers: {'Content-Type': 'application/json'}," +
+            "body: JSON.stringify({token: " + safeToken + ", platform: 'android'})" +
+            "})";
+
+        webView.evaluateJavascript(script, null);
+    }
+
     private WebViewClient createWebViewClient() {
         return new WebViewClient() {
             @Override
             public boolean shouldOverrideUrlLoading(
                     WebView view, String url) {
                 return handleNavigation(url);
+            }
+
+            @Override
+            public void onPageFinished(WebView view, String url) {
+                super.onPageFinished(view, url);
+                if (isInternalUrl(Uri.parse(url))) {
+                    registerPushTokenInWebView();
+                }
             }
 
             @Override
@@ -246,6 +301,17 @@ public class MainActivity extends Activity {
             WindowManager.LayoutParams.FLAG_FULLSCREEN,
             WindowManager.LayoutParams.FLAG_FULLSCREEN
         );
+
+        FirebaseMessaging.getInstance().getToken()
+            .addOnSuccessListener(token -> {
+                getSharedPreferences("batbot_device", MODE_PRIVATE)
+                    .edit()
+                    .putString("fcm_token", token)
+                    .apply();
+                if (webView != null) {
+                    registerPushTokenInWebView();
+                }
+            });
 
         webView = new WebView(this);
 

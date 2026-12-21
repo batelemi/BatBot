@@ -53,3 +53,6 @@ android-app/*.backup
 
 # BATBOT PRO Telegram webhook secret
 .telegram-webhook-secret
+
+# Firebase Android configuration
+android-app/app/google-services.json

@@ -1,5 +1,7 @@
 'use strict';
 
+const { sendPushNotification } = require('./firebase-push');
+
 const {
   getAbidjanDate,
   getNextDate,
@@ -63,6 +65,31 @@ async function initializePremiumDailyPublications(pool) {
       published_for DATE,
       published_picks JSONB NOT NULL DEFAULT '[]'::jsonb,
       updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )
+  `);
+
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS batbot_premium_push_outbox (
+      id BIGSERIAL PRIMARY KEY,
+      event_key TEXT NOT NULL UNIQUE,
+      title TEXT NOT NULL,
+      body TEXT NOT NULL,
+      url TEXT NOT NULL,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      sent_at TIMESTAMPTZ
+    )
+  `);
+
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS batbot_premium_push_deliveries (
+      id BIGSERIAL PRIMARY KEY,
+      outbox_id BIGINT NOT NULL REFERENCES batbot_premium_push_outbox(id) ON DELETE CASCADE,
+      push_token_id BIGINT NOT NULL REFERENCES batbot_push_tokens(id) ON DELETE CASCADE,
+      attempts INTEGER NOT NULL DEFAULT 0,
+      last_error TEXT,
+      sent_at TIMESTAMPTZ,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      UNIQUE (outbox_id, push_token_id)
     )
   `);
 
@@ -533,15 +560,162 @@ async function updatePremiumDailyPickResults() {
     }));
 
     if (settledCount > 0) {
-      await client.query(`
-        UPDATE batbot_premium_daily_state
-        SET published_picks = $2::jsonb, updated_at = NOW()
-        WHERE state_key = $1
-      `, [STATE_KEY, JSON.stringify(updatedPicks)]);
+      await client.query('BEGIN');
+      try {
+        for (const pick of updatedPicks) {
+          if (pick.status !== 'validated') continue;
+
+          const previous = picks.find(oldPick =>
+            String(oldPick.fixtureId) === String(pick.fixtureId) &&
+            String(oldPick.market?.code || '') === String(pick.market?.code || '')
+          );
+
+          if (!previous || previous.status !== 'pending') continue;
+
+          const eventKey = [
+            today,
+            String(pick.fixtureId),
+            String(pick.market?.code || '')
+          ].join(':');
+
+          const title = 'Pronostic Premium validé !';
+          const body = `${pick.homeTeam || 'Équipe domicile'} - ${pick.awayTeam || 'Équipe extérieure'} : pronostic ${pick.market?.name || pick.market?.code || 'Premium'} validé.`;
+
+          await client.query(`
+            INSERT INTO batbot_premium_push_outbox
+              (event_key, title, body, url)
+            VALUES ($1, $2, $3, $4)
+            ON CONFLICT (event_key) DO NOTHING
+          `, [
+            eventKey,
+            title,
+            body,
+            'https://www.batbot.pro/'
+          ]);
+        }
+
+        await client.query(`
+          UPDATE batbot_premium_daily_state
+          SET published_picks = $2::jsonb, updated_at = NOW()
+          WHERE state_key = $1
+        `, [STATE_KEY, JSON.stringify(updatedPicks)]);
+
+        await client.query('COMMIT');
+      } catch (error) {
+        await client.query('ROLLBACK');
+        throw error;
+      }
     }
 
     return { updated: settledCount > 0, settledCount, picks: updatedPicks };
   });
+}
+
+
+async function processPremiumPushOutbox() {
+  if (!databasePool) return;
+
+  const client = await databasePool.connect();
+  let locked = false;
+
+  try {
+    const lock = await client.query(
+      "SELECT pg_try_advisory_lock($1) AS locked",
+      [728451905]
+    );
+    locked = lock.rows[0]?.locked === true;
+    if (!locked) return;
+
+    const events = await client.query(`
+      SELECT id, title, body, url
+      FROM batbot_premium_push_outbox
+      WHERE sent_at IS NULL
+      ORDER BY id
+      LIMIT 50
+    `);
+
+    for (const event of events.rows) {
+      const tokens = await client.query(`
+        SELECT id
+        FROM batbot_push_tokens
+      `);
+
+      if (!tokens.rows.length) continue;
+
+      for (const device of tokens.rows) {
+        await client.query(`
+          INSERT INTO batbot_premium_push_deliveries
+            (outbox_id, push_token_id)
+          VALUES ($1, $2)
+          ON CONFLICT (outbox_id, push_token_id) DO NOTHING
+        `, [event.id, device.id]);
+      }
+
+      const pending = await client.query(`
+        SELECT d.id, d.push_token_id, t.token
+        FROM batbot_premium_push_deliveries d
+        JOIN batbot_push_tokens t ON t.id = d.push_token_id
+        WHERE d.outbox_id = $1
+          AND d.sent_at IS NULL
+        ORDER BY d.id
+      `, [event.id]);
+
+      for (const delivery of pending.rows) {
+        try {
+          const sent = await sendPushNotification(
+            delivery.token,
+            event.title,
+            event.body,
+            event.url
+          );
+
+          if (sent) {
+            await client.query(`
+              UPDATE batbot_premium_push_deliveries
+              SET sent_at = NOW(), attempts = attempts + 1, last_error = NULL
+              WHERE id = $1
+            `, [delivery.id]);
+          } else {
+            await client.query(`
+              UPDATE batbot_premium_push_deliveries
+              SET attempts = attempts + 1,
+                  last_error = 'Firebase indisponible ou envoi refusé'
+              WHERE id = $1
+            `, [delivery.id]);
+          }
+        } catch (error) {
+          await client.query(`
+            UPDATE batbot_premium_push_deliveries
+            SET attempts = attempts + 1, last_error = $2
+            WHERE id = $1
+          `, [delivery.id, String(error.message || error).slice(0, 500)]);
+        }
+      }
+
+      await client.query(`
+        UPDATE batbot_premium_push_outbox o
+        SET sent_at = NOW()
+        WHERE o.id = $1
+          AND EXISTS (
+            SELECT 1 FROM batbot_premium_push_deliveries d
+            WHERE d.outbox_id = o.id
+          )
+          AND NOT EXISTS (
+            SELECT 1 FROM batbot_premium_push_deliveries d
+            WHERE d.outbox_id = o.id AND d.sent_at IS NULL
+          )
+      `, [event.id]);
+    }
+  } catch (error) {
+    console.error('[PREMIUM PUSH] Erreur de traitement:', error.message);
+  } finally {
+    if (locked) {
+      try {
+        await client.query('SELECT pg_advisory_unlock($1)', [728451905]);
+      } catch (_) {}
+    }
+    client.release();
+  }
 }
 
 function millisecondsUntilAbidjanTime(hour, minute) {
@@ -632,6 +806,7 @@ function startPremiumDailyPublicationScheduler() {
     resultsTimer = setTimeout(async () => {
       try {
         const result = await updatePremiumDailyPickResults();
+        await processPremiumPushOutbox();
         if (result.settledCount > 0) {
           console.log(`BATBOT : ${result.settledCount} résultat(s) Premium actualisé(s).`);
         }

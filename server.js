@@ -3,6 +3,7 @@ if (process.env.DATABASE_URL && !process.env.PGSSL) {
   process.env.PGSSL = "require";
 }
 
+const { initializeFirebasePush, sendPushNotification } = require("./algorithms/firebase-push");
 const express = require("express");
 const session = require("express-session");
 
@@ -44,6 +45,24 @@ async function initializeUserProfile() {
   await pgQuery("ALTER TABLE users ADD COLUMN IF NOT EXISTS email TEXT");
   await pgQuery("ALTER TABLE users ADD COLUMN IF NOT EXISTS bio TEXT");
   await pgQuery("ALTER TABLE users ADD COLUMN IF NOT EXISTS avatar_id TEXT NOT NULL DEFAULT 'avatar-01'");
+}
+
+async function initializePushNotifications() {
+  await pgQuery(`
+    CREATE TABLE IF NOT EXISTS batbot_push_tokens (
+      id BIGSERIAL PRIMARY KEY,
+      user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      token TEXT NOT NULL UNIQUE,
+      platform TEXT NOT NULL CHECK (platform IN ('android', 'web')),
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )
+  `);
+
+  await pgQuery(`
+    CREATE INDEX IF NOT EXISTS idx_batbot_push_tokens_user
+    ON batbot_push_tokens(user_id)
+  `);
 }
 
 async function initializeSecurityQuestions() {
@@ -597,6 +616,36 @@ app.post("/api/logout", (req, res) => {
     });
     return res.json({ message: "Déconnexion réussie." });
   });
+});
+
+app.post("/api/push/register", requireUser, async (req, res) => {
+  try {
+    const token = String(req.body.token || "").trim();
+    const platform = String(req.body.platform || "").trim().toLowerCase();
+
+    if (!token || token.length > 4096) {
+      return res.status(400).json({ error: "Token de notification invalide." });
+    }
+
+    if (!["android", "web"].includes(platform)) {
+      return res.status(400).json({ error: "Plateforme invalide." });
+    }
+
+    await pgQuery(`
+      INSERT INTO batbot_push_tokens (user_id, token, platform)
+      VALUES ($1, $2, $3)
+      ON CONFLICT (token)
+      DO UPDATE SET
+        user_id = EXCLUDED.user_id,
+        platform = EXCLUDED.platform,
+        updated_at = NOW()
+    `, [req.session.userId, token, platform]);
+
+    return res.json({ ok: true, message: "Appareil enregistré pour les notifications." });
+  } catch (error) {
+    console.error("Enregistrement token push:", error);
+    return res.status(500).json({ error: "Impossible d'enregistrer cet appareil." });
+  }
 });
 
 app.get("/api/me", requireUser, async (req, res) => {
@@ -4687,6 +4736,8 @@ async function startServer() {
     await initializeSecurityQuestions();
     await initializeAdminLoginAttempts();
     await initializeUserProfile();
+    initializeFirebasePush();
+    await initializePushNotifications();
     await initializeBookmakers();
     await initializeSportApiQuota(pool);
     await initializeFreePredictionIp(pool);
