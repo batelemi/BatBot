@@ -25,6 +25,7 @@ function initializeFirebasePush() {
     return true;
   } catch (error) {
     console.error("Erreur initialisation Firebase Push:", error.message);
+    console.error("TRACE FIREBASE:", error.stack);
     return false;
   }
 }
