@@ -2326,6 +2326,20 @@ app.patch("/api/admin/users/:id/status", requireAdmin, async (req, res) => {
     return res.status(400).json({ error: "Identifiant utilisateur invalide." });
   }
 
+  const target = await pgGet(
+    "SELECT username, role FROM users WHERE id=$1",
+    [id]
+  );
+
+  if (!target) {
+    return res.status(404).json({ error: "Utilisateur introuvable." });
+  }
+
+  if (String(target.role || "").toUpperCase() === "ADMIN" ||
+      String(target.username || "").toLowerCase() === "doe-5906") {
+    return res.status(403).json({ error: "La désactivation de ce compte administrateur est interdite." });
+  }
+
   const disabled = Boolean(req.body.disabled);
   const result = await pgQuery(
     "UPDATE users SET disabled=$1 WHERE id=$2",
@@ -2378,13 +2392,20 @@ app.delete("/api/admin/users/:id", requireAdmin, async (req, res) => {
     await client.query("BEGIN");
 
     const target = await client.query(
-      "SELECT id FROM users WHERE id=$1 FOR UPDATE",
+      "SELECT id, username, role FROM users WHERE id=$1 FOR UPDATE",
       [id]
     );
 
     if (!target.rowCount) {
       await client.query("ROLLBACK");
       return res.status(404).json({ error: "Utilisateur introuvable." });
+    }
+
+    const protectedUser = target.rows[0];
+    if (String(protectedUser.role || "").toUpperCase() === "ADMIN" ||
+        String(protectedUser.username || "").toLowerCase() === "doe-5906") {
+      await client.query("ROLLBACK");
+      return res.status(403).json({ error: "La suppression de ce compte administrateur est interdite." });
     }
 
     // Conserver les commissions deja gagnees par le parrain.

@@ -4629,23 +4629,26 @@ function renderAdminUsers(users){
   const container=document.getElementById("usersList");
   container.innerHTML=users.slice(0,adminUsersVisibleCount).map(function(user){
     const active=Boolean(user.subscription_active||user.is_subscribed||user.subscribed);
+    const isAdmin=String(user.role||"").toUpperCase()==="ADMIN"||
+      String(user.username||"").toLowerCase()==="doe-5906";
     const accountActive=!Boolean(user.disabled);
     const userId=Number(user.id);
+
     return `<div class="member-card ${!accountActive?"member-card-disabled":active?"member-card-premium":"member-card-standard"}">
       <div class="member-card-top">
         <div class="member-username">👤 ${escapeHtml(user.username||user.name||"Utilisateur")}</div>
-        <span class="badge ${active?'badge-blue':''}">${active?'🔵 Premium actif':'🏅 Membre BATBOT PRO'}</span>
+        <span class="badge ${isAdmin?'badge-admin':active?'badge-blue':''}">${isAdmin?'👑 ADMINISTRATEUR':active?'🔵 Premium actif':'🏅 Membre BATBOT PRO'}</span>
       </div>
       <div class="admin-small">📅 Inscription : ${escapeHtml(formatDateTime(user.created_at))}</div>
       ${user.premium_started_at?`<div class="admin-small"> 💎 Premium activé : ${escapeHtml(formatDateTime(user.premium_started_at))}</div>`:''}
       ${active?`<div class="admin-small">⏳ Premium jusqu'au : ${escapeHtml(formatDateTime(user.premium_until))}</div>`:''}
-${user.disabled?'<div class="admin-small" style="color:#FF8A8A">⛔ Compte désactivé</div>':''}
+      ${user.disabled?'<div class="admin-small" style="color:#FF8A8A">⛔ Compte désactivé</div>':''}
       <div class="admin-actions">
         <div class="admin-switches">
           <label class="admin-toggle-row"><span>💎 Premium</span><input class="admin-switch" type="checkbox" ${active?'checked':''} onchange="handleMemberSwitch(this,'premium',${userId})" aria-label="Activer ou désactiver Premium"><span class="admin-switch-ui"></span></label>
-          <label class="admin-toggle-row"><span>👤 Compte actif</span><input class="admin-switch" type="checkbox" ${accountActive?'checked':''} onchange="handleMemberSwitch(this,'account',${userId})" aria-label="Activer ou désactiver le compte"><span class="admin-switch-ui"></span></label>
+          ${!isAdmin?`<label class="admin-toggle-row"><span>👤 Compte actif</span><input class="admin-switch" type="checkbox" ${accountActive?'checked':''} onchange="handleMemberSwitch(this,'account',${userId})" aria-label="Activer ou désactiver le compte"><span class="admin-switch-ui"></span></label>`:''}
         </div>
-        <button class="btn danger" type="button" onclick="deleteAdminUser(${userId})">🗑️ Supprimer</button>
+        ${!isAdmin?`<button class="btn danger" type="button" onclick="deleteAdminUser(${userId})">🗑️ Supprimer</button>`:''}
       </div>
     </div>`;
   }).join("")||'<p class="muted">Aucun client trouvé.</p>';
@@ -4662,7 +4665,6 @@ ${user.disabled?'<div class="admin-small" style="color:#FF8A8A">⛔ Compte désa
     : '';
   container.insertAdjacentHTML("beforeend",controls);
 }
-
 function showMoreAdminUsers(){
   adminUsersVisibleCount+=3;
   filterAdminUsers();
@@ -4807,15 +4809,7 @@ async function logout(){
 
 let adminTapCount=0;let adminTapTimer=null;
 function registerAdminTitleTap(){
-  // Geste discret : 17 pressions rapides sur le titre BATBOT PRO de l’écran public.
-  adminTapCount++;
-  clearTimeout(adminTapTimer);
-  adminTapTimer=setTimeout(()=>{adminTapCount=0;},3500);
-  if(adminTapCount>=17){
-    adminTapCount=0;
-    clearTimeout(adminTapTimer);
-    openAdmin();
-  }
+  // Ancien accès administrateur caché désactivé.
 }
 function updateProfileStatuses(user){
   const premium=Boolean(user&&(user.is_subscribed||user.subscribed||user.subscription_active));
