@@ -3488,7 +3488,14 @@ async function changePassword(){
     sessionStorage.removeItem("batbot_password_reset_username");
     stopPasswordResetPolling();
     showStatus("changePasswordStatus","Mot de passe modifié avec succès. Chargement de votre compte…","success");
-    setTimeout(function(){showDashboard(data.user||data);},700);
+    setTimeout(async function(){
+      const updatedUser=data.user||data;
+      if(updatedUser.role==="ADMIN"){
+        await loadAdmin();
+      }else{
+        showDashboard(updatedUser);
+      }
+    },700);
   }catch(error){
     console.error("PASSWORD CHANGE:",error);
     const message = !navigator.onLine
@@ -3664,9 +3671,20 @@ async function login(){
 
     showStatus("loginStatus","Connexion réussie.","success");
     showLoading("Connexion réussie. Chargement de votre espace…","/assets/branding/batbot-pro.webp");
-    setTimeout(function(){
-      showDashboard(data.user||data);
-      hideLoading();
+    setTimeout(async function(){
+      try{
+        const loggedUser=data.user||data;
+        if(loggedUser.role==="ADMIN"){
+          await loadAdmin();
+        }else{
+          showDashboard(loggedUser);
+        }
+      }catch(error){
+        console.error("LOGIN REDIRECTION:",error);
+        showStatus("loginStatus","Impossible d’ouvrir votre espace. Réessayez.","error");
+      }finally{
+        hideLoading();
+      }
     },1400);
 
   }catch(error){
@@ -8924,6 +8942,8 @@ async function checkSession(){
       if(data.user.must_change_password){
         showAuth();
         showChangePassword();
+      }else if(data.user.role === "ADMIN"){
+        await loadAdmin();
       }else{
         showDashboard(data.user||data);
       }

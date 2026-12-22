@@ -48,6 +48,28 @@ async function initializeUserProfile() {
   await pgQuery("ALTER TABLE users ADD COLUMN IF NOT EXISTS avatar_id TEXT NOT NULL DEFAULT 'avatar-01'");
 }
 
+async function initializeUserRoles() {
+  await pgQuery(
+    "ALTER TABLE users ADD COLUMN IF NOT EXISTS role TEXT NOT NULL DEFAULT 'USER'"
+  );
+
+  await pgQuery(`
+    DO $$
+    BEGIN
+      IF NOT EXISTS (
+        SELECT 1 FROM pg_constraint
+        WHERE conname = 'users_role_check'
+          AND conrelid = 'users'::regclass
+      ) THEN
+        ALTER TABLE users
+        ADD CONSTRAINT users_role_check
+        CHECK (role IN ('USER', 'ADMIN'));
+      END IF;
+    END
+    $$;
+  `);
+}
+
 async function initializePushNotifications() {
   await pgQuery(`
     CREATE TABLE IF NOT EXISTS batbot_push_tokens (
@@ -294,6 +316,7 @@ function userView(user) {
   return {
     id: user.id,
     username: user.username,
+    role: user.role || "USER",
     name: user.username,
     full_name: user.full_name || "",
     phone: user.phone || "",
@@ -339,11 +362,33 @@ async function requireUser(req, res, next) {
   }
 }
 
-function requireAdmin(req, res, next) {
-  if (!req.session.admin) {
+async function requireAdmin(req, res, next) {
+  // Compatibilité temporaire avec l'ancien accès administrateur.
+  if (req.session.admin === true) {
+    return next();
+  }
+
+  if (!req.session.userId) {
     return res.status(401).json({ error: "Accès administrateur refusé." });
   }
-  next();
+
+  try {
+    const user = await pgGet(
+      "SELECT role, disabled FROM users WHERE id=$1",
+      [req.session.userId]
+    );
+
+    if (!user || user.disabled || user.role !== "ADMIN") {
+      return res.status(403).json({ error: "Accès administrateur refusé." });
+    }
+
+    return next();
+  } catch (error) {
+    console.error("requireAdmin PostgreSQL:", error);
+    return res.status(500).json({
+      error: "Erreur de vérification des droits administrateur."
+    });
+  }
 }
 
 const postgresSession = createPostgresSessionStore();
@@ -553,8 +598,105 @@ app.post("/api/login", async (req, res) => {
       ? await pgGet("SELECT * FROM users WHERE id=$1", [idMatch[1]])
       : await pgGet("SELECT * FROM users WHERE username=$1", [username]);
 
+    const adminLoginAttempt =
+      username.toLowerCase() === "doe-5906" ||
+      Boolean(user && user.role === "ADMIN");
+
+    let adminAttemptKeys = null;
+
+    if (adminLoginAttempt) {
+      const settings = await getSettings();
+
+      const accountKey = crypto.createHash("sha256")
+        .update(cleanPhone(settings.adminPhone))
+        .digest("hex");
+
+      const ipKey = crypto.createHash("sha256")
+        .update(String(req.ip || req.socket?.remoteAddress || "unknown"))
+        .digest("hex");
+
+      adminAttemptKeys = { accountKey, ipKey };
+
+      const attempts = await pgGet(
+        "SELECT attempts, locked_until FROM admin_login_attempts WHERE account_key=$1 AND ip_key=$2",
+        [accountKey, ipKey]
+      );
+
+      if (attempts?.locked_until && new Date(attempts.locked_until) > new Date()) {
+        return res.status(429).json({
+          error: "Trop de tentatives de connexion. Veuillez patienter 15 minutes avant de réessayer."
+        });
+      }
+    }
+
+    const recordAdminFailure = async () => {
+      if (!adminAttemptKeys) return false;
+
+      const { accountKey, ipKey } = adminAttemptKeys;
+
+      const globalAttempts = await pgGet(`
+        INSERT INTO admin_login_account_attempts(account_key,attempts,window_started_at)
+        VALUES($1,1,NOW())
+        ON CONFLICT(account_key) DO UPDATE SET
+          attempts = CASE
+            WHEN admin_login_account_attempts.window_started_at < NOW() - INTERVAL '15 minutes' THEN 1
+            ELSE admin_login_account_attempts.attempts + 1
+          END,
+          window_started_at = CASE
+            WHEN admin_login_account_attempts.window_started_at < NOW() - INTERVAL '15 minutes' THEN NOW()
+            ELSE admin_login_account_attempts.window_started_at
+          END
+        RETURNING attempts
+      `, [accountKey]);
+
+      const slowdownMs = Math.min(
+        Math.max(Number(globalAttempts?.attempts || 0) - 3, 0) * 500,
+        2000
+      );
+
+      if (slowdownMs > 0) {
+        await new Promise(resolve => setTimeout(resolve, slowdownMs));
+      }
+
+      const updatedAttempts = await pgGet(`
+        INSERT INTO admin_login_attempts(account_key,ip_key,attempts,window_started_at,locked_until)
+        VALUES($1,$2,1,NOW(),NULL)
+        ON CONFLICT(account_key,ip_key) DO UPDATE SET
+          attempts = CASE
+            WHEN admin_login_attempts.window_started_at < NOW() - INTERVAL '15 minutes' THEN 1
+            ELSE admin_login_attempts.attempts + 1
+          END,
+          window_started_at = CASE
+            WHEN admin_login_attempts.window_started_at < NOW() - INTERVAL '15 minutes' THEN NOW()
+            ELSE admin_login_attempts.window_started_at
+          END,
+          locked_until = CASE
+            WHEN (
+              CASE
+                WHEN admin_login_attempts.window_started_at < NOW() - INTERVAL '15 minutes' THEN 1
+                ELSE admin_login_attempts.attempts + 1
+              END
+            ) >= 5 THEN NOW() + INTERVAL '15 minutes'
+            ELSE NULL
+          END
+        RETURNING attempts, locked_until
+      `, [accountKey, ipKey]);
+
+      return Number(updatedAttempts?.attempts || 0) >= 5;
+    };
+
     if (!user || user.disabled) {
-      return res.status(401).json({ error: "Identifiants incorrects ou compte désactivé." });
+      const locked = await recordAdminFailure();
+
+      if (locked) {
+        return res.status(429).json({
+          error: "Trop de tentatives de connexion. Veuillez patienter 15 minutes avant de réessayer."
+        });
+      }
+
+      return res.status(401).json({
+        error: "Identifiants incorrects ou compte désactivé."
+      });
     }
 
     let validPassword = false;
@@ -581,15 +723,75 @@ app.post("/api/login", async (req, res) => {
     }
 
     if (!validPassword) {
+      const locked = await recordAdminFailure();
+
+      if (locked) {
+        return res.status(429).json({
+          error: "Trop de tentatives de connexion. Veuillez patienter 15 minutes avant de réessayer."
+        });
+      }
+
       return res.status(401).json({
         error: "Identifiants incorrects ou compte désactivé."
       });
     }
 
+    if (adminAttemptKeys) {
+      const { accountKey, ipKey } = adminAttemptKeys;
+
+      await pgQuery(
+        "DELETE FROM admin_login_attempts WHERE account_key=$1 AND ip_key=$2",
+        [accountKey, ipKey]
+      );
+
+      await pgQuery(
+        "DELETE FROM admin_login_account_attempts WHERE account_key=$1",
+        [accountKey]
+      );
+
+      return req.session.regenerate((regenerateError) => {
+        if (regenerateError) {
+          console.error("ADMIN USER SESSION REGENERATE:", regenerateError);
+          return res.status(500).json({
+            error: "Une erreur est survenue. Veuillez réessayer ultérieurement."
+          });
+        }
+
+        req.session.userId = user.id;
+
+        req.session.save((saveError) => {
+          if (saveError) {
+            console.error("ADMIN USER SESSION SAVE:", saveError);
+
+            return req.session.destroy(() => {
+              res.clearCookie("connect.sid", {
+                path: "/",
+                httpOnly: true,
+                sameSite: "lax",
+                secure: process.env.NODE_ENV === "production"
+              });
+
+              return res.status(500).json({
+                error: "Une erreur est survenue. Veuillez réessayer ultérieurement."
+              });
+            });
+          }
+
+          return res.json({
+            message: temporaryLogin
+              ? "Connexion temporaire réussie. Nouveau mot de passe requis."
+              : "Connexion réussie.",
+            temporary_login: temporaryLogin,
+            must_change_password: Boolean(user.must_change_password),
+            user: userView(user)
+          });
+        });
+      });
+    }
 
     req.session.userId = user.id;
 
-    res.json({
+    return res.json({
       message: temporaryLogin
         ? "Connexion temporaire réussie. Nouveau mot de passe requis."
         : "Connexion réussie.",
@@ -1337,8 +1539,7 @@ app.post("/api/admin/login", async (req, res) => {
     });
   }
 });
-app.get("/api/admin/me", (req, res) => {
-  if (!req.session.admin) return res.status(401).json({ error: "Non connecté." });
+app.get("/api/admin/me", requireAdmin, (req, res) => {
   res.json({ admin: true });
 });
 
@@ -4748,6 +4949,146 @@ async function initializeAffiliateSchema() {
   }
 }
 
+
+async function initializeAdminUserAccount() {
+  const client = await pool.connect();
+
+  try {
+    await client.query("BEGIN");
+    await client.query("SELECT pg_advisory_xact_lock(90421, 5906)");
+
+    const settingsResult = await client.query(
+      `SELECT key, value FROM settings
+       WHERE key IN ('adminPhone', 'adminPasswordHash',
+                     'adminUserAccountDoe5906Created')
+       FOR UPDATE`
+    );
+
+    const settings = Object.fromEntries(
+      settingsResult.rows.map(row => [row.key, row.value])
+    );
+
+    const markerValue = settings.adminUserAccountDoe5906Created;
+
+    if (markerValue) {
+      const existing = await client.query(
+        `SELECT u.id, u.role, u.disabled, a.user_id AS affiliate_user_id
+         FROM users u
+         LEFT JOIN affiliate_profiles a ON a.user_id = u.id
+         WHERE u.id = $1 AND u.username = 'Doe-5906'`,
+        [markerValue]
+      );
+
+      if (
+        existing.rowCount !== 1 ||
+        existing.rows[0].role !== "ADMIN" ||
+        existing.rows[0].disabled ||
+        !existing.rows[0].affiliate_user_id
+      ) {
+        throw new Error("Marque de création présente mais compte incohérent.");
+      }
+
+      await client.query("COMMIT");
+      console.log("BatBot : compte administrateur Doe-5906 déjà initialisé.");
+      return;
+    }
+
+    const phone = String(settings.adminPhone || "").replace(/\D/g, "");
+    const passwordHash = String(settings.adminPasswordHash || "");
+
+    if (phone.length < 8 || phone.length > 15) {
+      throw new Error("Numéro administrateur absent ou invalide.");
+    }
+
+    if (!/^\$2[aby]\$\d{2}\$/.test(passwordHash)) {
+      throw new Error("Empreinte bcrypt administrateur absente ou invalide.");
+    }
+
+    const usernameExists = await client.query(
+      "SELECT id FROM users WHERE username = $1",
+      ["Doe-5906"]
+    );
+
+    if (usernameExists.rowCount) {
+      throw new Error("Doe-5906 existe déjà : aucune promotion automatique.");
+    }
+
+    const phoneExists = await client.query(
+      `SELECT id FROM users
+       WHERE regexp_replace(COALESCE(phone, ''), '[^0-9]', '', 'g') = $1
+       LIMIT 1`,
+      [phone]
+    );
+
+    if (phoneExists.rowCount) {
+      throw new Error("Le numéro administrateur appartient déjà à un compte.");
+    }
+
+    const insertedUser = await client.query(
+      `INSERT INTO users (username, phone, password_hash, role, disabled)
+       VALUES ($1, $2, $3, 'ADMIN', FALSE)
+       RETURNING id`,
+      ["Doe-5906", phone, passwordHash]
+    );
+
+    const userId = insertedUser.rows[0].id;
+    let affiliateCreated = false;
+
+    for (let attempt = 0; attempt < 100 && !affiliateCreated; attempt++) {
+      const referralCode = `BAT-${Array.from(
+        { length: 4 },
+        () => "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ"[crypto.randomInt(36)]
+      ).join("")}`;
+
+      const codeInUse = await client.query(
+        `SELECT 1 FROM affiliate_profiles
+         WHERE UPPER(BTRIM(referral_code)) = $1
+         UNION ALL
+         SELECT 1 FROM affiliate_referral_code_aliases
+         WHERE UPPER(BTRIM(referral_code)) = $1
+         LIMIT 1`,
+        [referralCode]
+      );
+
+      if (codeInUse.rowCount) continue;
+
+      const profile = await client.query(
+        `INSERT INTO affiliate_profiles (user_id, referral_code)
+         VALUES ($1, $2)
+         ON CONFLICT DO NOTHING
+         RETURNING user_id`,
+        [userId, referralCode]
+      );
+
+      affiliateCreated = profile.rowCount === 1;
+    }
+
+    if (!affiliateCreated) {
+      throw new Error("Impossible de créer le profil affilié administrateur.");
+    }
+
+    await client.query(
+      `INSERT INTO settings (key, value)
+       VALUES ('adminUserAccountDoe5906Created', $1)`,
+      [String(userId)]
+    );
+
+    await client.query("COMMIT");
+    settingsCache = null;
+    settingsCacheExpiresAt = 0;
+
+    console.log("BatBot : compte administrateur Doe-5906 créé avec son profil affilié.");
+  } catch (error) {
+    try {
+      await client.query("ROLLBACK");
+    } catch (_) {}
+
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
 let server;
 
 async function startServer() {
@@ -4756,6 +5097,7 @@ async function startServer() {
     await initializeSecurityQuestions();
     await initializeAdminLoginAttempts();
     await initializeUserProfile();
+    await initializeUserRoles();
     initializeFirebasePush();
     await initializePushNotifications();
     await initializePersonalPushNotifications(pool);
@@ -4767,6 +5109,7 @@ async function startServer() {
     await initializeSportApiFixturesCache();
     await initializeAiPredictionHistory();
     await initializeAffiliateSchema();
+    await initializeAdminUserAccount();
     await initializeJekoPayments(pool);
     await initializeFreeDailyPredictions(pool);
     startFreeDailyPredictionScheduler();
