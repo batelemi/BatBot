@@ -5139,8 +5139,8 @@ async function startServer() {
     await initializeAdminUserAccount();
     await initializeJekoPayments(pool);
     await initializeFreeDailyPredictions(pool);
-    startFreeDailyPredictionScheduler();
     await initializePremiumDailyPublications(pool);
+    startFreeDailyPredictionScheduler();
     startPremiumDailyPublicationScheduler();
 
     server = app.listen(PORT, "0.0.0.0", () => {

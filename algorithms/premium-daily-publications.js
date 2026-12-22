@@ -1,6 +1,7 @@
 'use strict';
 
 const { sendPushNotificationDetailed } = require('./firebase-push');
+const { isPremiumLeague } = require('./daily-publication-policy');
 
 const {
   getAbidjanDate,
@@ -156,6 +157,8 @@ async function preparePremiumDailyPicks(targetDate) {
       const response = await fetchDailyFixturesCached(date);
 
       for (const fixture of response.fixtures || []) {
+        if (!isPremiumLeague(fixture)) continue;
+
         const kickoff = new Date(fixture?.fixture?.date || '');
 
         if (
@@ -311,16 +314,30 @@ async function publishPremiumDailyPicks(targetDate) {
       return { published: false, reason: 'Aucune préparation Premium disponible.' };
     }
 
-    const picks = prepared.rows[0].prepared_picks || [];
+    const originalPicks = prepared.rows[0].prepared_picks;
 
-    if (!Array.isArray(picks) || picks.length === 0) {
-      return { published: false, empty: true, date: targetDate, picks: [] };
+    if (!Array.isArray(originalPicks)) {
+      throw new Error(`Préparation Premium invalide pour le ${targetDate}.`);
+    }
+
+    const picks = originalPicks.filter(pick =>
+      isPremiumLeague({ league: { id: pick?.league?.id } })
+    );
+
+    if (picks.length === 0) {
+      return {
+        published: false,
+        empty: true,
+        date: targetDate,
+        picks: [],
+        reason: 'Aucun pronostic issu d’une compétition Premium autorisée.'
+      };
     }
 
     const result = await client.query(`
       UPDATE batbot_premium_daily_state
       SET published_for = prepared_for,
-          published_picks = prepared_picks,
+          published_picks = $3::jsonb,
           prepared_for = NULL,
           prepared_picks = '[]'::jsonb,
           updated_at = NOW()
@@ -328,7 +345,7 @@ async function publishPremiumDailyPicks(targetDate) {
         AND prepared_for = $2::date
         AND published_for IS DISTINCT FROM $2::date
       RETURNING published_for, published_picks
-    `, [STATE_KEY, targetDate]);
+    `, [STATE_KEY, targetDate, JSON.stringify(picks)]);
 
     if (!result.rows.length) {
       return { published: false, reason: 'Publication Premium déjà traitée ou préparation absente.' };

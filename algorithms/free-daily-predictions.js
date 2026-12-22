@@ -1,5 +1,7 @@
 'use strict';
 
+const { isFreeLeague, isPremiumLeague } = require('./daily-publication-policy');
+
 const DAILY_STATE_KEY = 'batbot_free_daily_predictions_v1';
 const DAILY_LOCK_ID = 728451903;
 const MAX_DAILY_PICKS = 10;
@@ -91,6 +93,35 @@ async function withDailyLock(callback) {
   }
 }
 
+async function getPremiumReservedFixtureIds(client, targetDate) {
+  const result = await client.query(`
+    SELECT
+      CASE
+        WHEN published_for = $1::date THEN published_picks
+        WHEN prepared_for = $1::date THEN prepared_picks
+      END AS picks
+    FROM batbot_premium_daily_state
+    WHERE state_key = 'batbot_premium_daily_publications_v1'
+      AND (prepared_for = $1::date OR published_for = $1::date)
+  `, [targetDate]);
+
+  if (!result.rows.length) return null;
+
+  const picks = result.rows[0].picks;
+  if (!Array.isArray(picks)) {
+    throw new Error(`État Premium invalide pour le ${targetDate}.`);
+  }
+
+  return new Set(
+    picks
+      .filter(pick =>
+        isPremiumLeague({ league: { id: pick?.league?.id } })
+      )
+      .map(pick => String(pick?.fixtureId || ''))
+      .filter(Boolean)
+  );
+}
+
 async function savePreparedPicks(client, targetDate, picks) {
   if (!Array.isArray(picks)) {
     throw new Error('La préparation collective doit être une liste de pronostics.');
@@ -143,11 +174,34 @@ async function savePreparedPicks(client, targetDate, picks) {
   };
 }
 async function publishPreparedPicks(client, targetDate) {
+  const active = await client.query(`
+    SELECT published_for, published_picks
+    FROM batbot_free_daily_state
+    WHERE state_key = $1 AND published_for = $2::date
+  `, [DAILY_STATE_KEY, targetDate]);
+
+  if (active.rows.length) {
+    return {
+      published: true,
+      alreadyPublished: true,
+      date: active.rows[0].published_for,
+      picks: active.rows[0].published_picks
+    };
+  }
+
+  const premiumReservedIds = await getPremiumReservedFixtureIds(client, targetDate);
+
+  if (premiumReservedIds === null) {
+    return {
+      published: false,
+      reason: 'Préparation Premium pas encore disponible.'
+    };
+  }
+
   const prepared = await client.query(`
     SELECT prepared_picks
     FROM batbot_free_daily_state
-    WHERE state_key = $1
-      AND prepared_for = $2::date
+    WHERE state_key = $1 AND prepared_for = $2::date
   `, [DAILY_STATE_KEY, targetDate]);
 
   if (!prepared.rows.length) {
@@ -157,16 +211,34 @@ async function publishPreparedPicks(client, targetDate) {
     };
   }
 
-  const picks = prepared.rows[0].prepared_picks;
+  const originalPicks = prepared.rows[0].prepared_picks;
 
-  if (!Array.isArray(picks) || picks.length === 0) {
+  if (!Array.isArray(originalPicks)) {
+    throw new Error(`Préparation Free invalide pour le ${targetDate}.`);
+  }
+
+  const picks = originalPicks.filter(pick =>
+    isFreeLeague({ league: { id: pick?.league?.id } }) &&
+    !premiumReservedIds.has(String(pick?.fixtureId || ''))
+  );
+
+  await client.query(`
+    UPDATE batbot_free_daily_state
+    SET prepared_picks = $3::jsonb,
+        updated_at = NOW()
+    WHERE state_key = $1
+      AND prepared_for = $2::date
+      AND published_for IS DISTINCT FROM $2::date
+  `, [DAILY_STATE_KEY, targetDate, JSON.stringify(picks)]);
+
+  if (picks.length === 0) {
     return {
       published: false,
       empty: true,
       prepared: true,
       date: targetDate,
       picks: [],
-      reason: 'Aucun pronostic admissible pour cette date.'
+      reason: 'Aucun pronostic Free admissible après contrôle anti-doublon.'
     };
   }
 
@@ -299,6 +371,13 @@ async function fetchDailyFixturesCached(date) {
 
 async function prepareDailyPicks(targetDate) {
   return withDailyLock(async client => {
+    const premiumReservedIds = await getPremiumReservedFixtureIds(client, targetDate);
+
+    if (premiumReservedIds === null) {
+      console.warn(`BATBOT : préparation Free reportée, état Premium absent pour ${targetDate}.`);
+      return { skipped: true, reason: 'Préparation Premium pas encore disponible.' };
+    }
+
     const now = new Date();
     const start = targetDate === getAbidjanDate(now)
       ? now
@@ -318,6 +397,9 @@ async function prepareDailyPicks(targetDate) {
       const response = await fetchDailyFixturesCached(date);
 
       for (const fixture of response.fixtures || []) {
+        if (!isFreeLeague(fixture)) continue;
+        if (premiumReservedIds.has(String(fixture?.fixture?.id || ''))) continue;
+
         const kickoff = new Date(fixture?.fixture?.date || '');
 
         if (
@@ -741,7 +823,7 @@ function startFreeDailyPredictionScheduler() {
 
       if (result.skipped || result.published !== true) {
           console.warn('BATBOT : publication reportée, nouvelle tentative dans 5 minutes.');
-          schedulePublication(RETRY_INTERVAL_MS);
+          schedulePublication(RETRY_INTERVAL_MS, date);
           return;
         }
 
@@ -751,7 +833,7 @@ function startFreeDailyPredictionScheduler() {
           'BATBOT : publication quotidienne impossible :',
           error.message
         );
-        schedulePublication(RETRY_INTERVAL_MS);
+        schedulePublication(RETRY_INTERVAL_MS, date);
       }
     }, delay);
 
