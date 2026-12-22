@@ -3,8 +3,8 @@
 
 CREATE TABLE IF NOT EXISTS jeko_payments (
     id BIGSERIAL PRIMARY KEY,
-    user_id BIGINT NOT NULL
-        REFERENCES users(id) ON DELETE RESTRICT,
+    user_id BIGINT
+        REFERENCES users(id) ON DELETE SET NULL,
 
     offer TEXT NOT NULL
         CHECK (offer IN (
@@ -52,6 +52,33 @@ CREATE TABLE IF NOT EXISTS jeko_payments (
         (offer = 'Premium 21 jours' AND amount_xof = 3000 AND amount_cents = 300000)
     )
 );
+
+-- Autoriser la conservation des paiements apres suppression du compte.
+ALTER TABLE jeko_payments ALTER COLUMN user_id DROP NOT NULL;
+
+DO $$
+BEGIN
+    IF EXISTS (
+        SELECT 1 FROM pg_constraint
+        WHERE conrelid = 'jeko_payments'::regclass
+          AND conname = 'jeko_payments_user_id_fkey'
+          AND confdeltype <> 'n'
+    ) THEN
+        ALTER TABLE jeko_payments
+        DROP CONSTRAINT jeko_payments_user_id_fkey;
+    END IF;
+
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_constraint
+        WHERE conrelid = 'jeko_payments'::regclass
+          AND conname = 'jeko_payments_user_id_fkey'
+          AND confdeltype = 'n'
+    ) THEN
+        ALTER TABLE jeko_payments
+        ADD CONSTRAINT jeko_payments_user_id_fkey
+        FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE SET NULL;
+    END IF;
+END $$;
 
 ALTER TABLE jeko_payments
     ADD COLUMN IF NOT EXISTS status_check_after TIMESTAMPTZ;

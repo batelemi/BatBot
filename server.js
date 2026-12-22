@@ -2482,6 +2482,12 @@ app.delete("/api/admin/users/:id", requireAdmin, async (req, res) => {
       [id]
     );
 
+    // Conserver l'historique Jèko en anonymisant le lien vers le compte supprimé.
+    await client.query(
+      "UPDATE jeko_payments SET user_id=NULL WHERE user_id=$1",
+      [id]
+    );
+
     const result = await client.query(
       "DELETE FROM users WHERE id=$1",
       [id]
