@@ -18,7 +18,10 @@ function getLeagueId(fixture) {
 
 function isPremiumLeague(fixture) {
   const id = getLeagueId(fixture);
-  return id !== null && PREMIUM_LEAGUE_IDS.has(id);
+
+  // Toute compétition identifiée non réservée au Gratuit
+  // peut être examinée par le moteur Premium.
+  return id !== null && !FREE_LEAGUE_IDS.has(id);
 }
 
 function isFreeLeague(fixture) {
