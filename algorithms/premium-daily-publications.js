@@ -152,23 +152,48 @@ async function preparePremiumDailyPicks(targetDate) {
     }
 
     const fixturesById = new Map();
+    const diagnostic = {
+      fixturesReceived: 0,
+      premiumLeague: 0,
+      rejectedDate: 0,
+      rejectedStatus: 0,
+      rejectedTeamIds: 0,
+      candidates: 0,
+      analyzed: 0,
+      notReady: 0,
+      insufficientData: 0,
+      missingOptions: 0,
+      noEligibleMarket: 0,
+      selected: 0
+    };
 
     for (const date of dates) {
       const response = await fetchDailyFixturesCached(date);
 
       for (const fixture of response.fixtures || []) {
+        diagnostic.fixturesReceived++;
+
         if (!isPremiumLeague(fixture)) continue;
+        diagnostic.premiumLeague++;
 
         const kickoff = new Date(fixture?.fixture?.date || '');
 
         if (
           !Number.isFinite(kickoff.getTime()) ||
           kickoff < start ||
-          kickoff >= end ||
-          fixture?.fixture?.status?.short !== 'NS' ||
-          !fixture?.teams?.home?.id ||
-          !fixture?.teams?.away?.id
+          kickoff >= end
         ) {
+          diagnostic.rejectedDate++;
+          continue;
+        }
+
+        if (fixture?.fixture?.status?.short !== 'NS') {
+          diagnostic.rejectedStatus++;
+          continue;
+        }
+
+        if (!fixture?.teams?.home?.id || !fixture?.teams?.away?.id) {
+          diagnostic.rejectedTeamIds++;
           continue;
         }
 
@@ -180,6 +205,7 @@ async function preparePremiumDailyPicks(targetDate) {
       (a, b) => new Date(a.fixture.date).getTime() - new Date(b.fixture.date).getTime()
     );
 
+    diagnostic.candidates = candidates.length;
     const qualified = [];
 
     for (let index = 0; index < candidates.length; index += 2) {
@@ -195,20 +221,33 @@ async function preparePremiumDailyPicks(targetDate) {
       }
 
       for (const result of analysis.matches) {
+        diagnostic.analyzed++;
         const model = result.model || {};
         const code = model.recommendationCode;
 
-        if (
-          result.ready !== true ||
-          result.sufficientData !== true ||
-          !Array.isArray(model.options)
-        ) {
+        if (result.ready !== true) {
+          diagnostic.notReady++;
+          continue;
+        }
+
+        if (result.sufficientData !== true) {
+          diagnostic.insufficientData++;
+          continue;
+        }
+
+        if (!Array.isArray(model.options)) {
+          diagnostic.missingOptions++;
           continue;
         }
 
         const selected = selectPremiumMarket(model.options);
 
-        if (!selected) continue;
+        if (!selected) {
+          diagnostic.noEligibleMarket++;
+          continue;
+        }
+
+        diagnostic.selected++;
 
         const probability = selected.probability;
         const theoreticalOdds = selected.displayedTheoreticalOdds;
@@ -242,6 +281,11 @@ async function preparePremiumDailyPicks(targetDate) {
 
     const picks = [...new Map(qualified.map(pick => [pick.fixtureId, pick])).values()]
       .sort((a, b) => b.market.probability - a.market.probability);
+
+    console.log(
+      `BATBOT PREMIUM DIAGNOSTIC ${targetDate} : ` +
+      JSON.stringify({ ...diagnostic, finalPublications: picks.length })
+    );
 
     const saved = await client.query(`
       UPDATE batbot_premium_daily_state
