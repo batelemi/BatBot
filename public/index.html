@@ -5227,8 +5227,56 @@ function batbotHideTeamImage(img){
   if(fallback)fallback.style.setProperty("display","flex","important");
 }
 
+function batbotSafeImageUrl(value){
+  const url=String(value||"").trim();
+  if(!url)return "";
+  if(/^https?:\/\//i.test(url))return url;
+  if(/^\/\//.test(url))return "https:"+url;
+  if(url.startsWith("/")&&!url.startsWith("//"))return url;
+  return "";
+}
+
+function batbotImageCandidateList(values){
+  const result=[];
+  const seen=new Set();
+  (Array.isArray(values)?values:[values]).forEach(function(value){
+    const url=batbotSafeImageUrl(value);
+    if(url&&!seen.has(url)){
+      seen.add(url);
+      result.push(url);
+    }
+  });
+  return result;
+}
+
+function batbotTryNextImage(img,fallbackSelector){
+  if(!img)return;
+  let candidates=[];
+  try{
+    candidates=JSON.parse(img.getAttribute("data-image-candidates")||"[]");
+  }catch(error){
+    candidates=[];
+  }
+  let index=Number(img.getAttribute("data-image-index")||0)+1;
+  while(index<candidates.length){
+    const next=batbotSafeImageUrl(candidates[index]);
+    img.setAttribute("data-image-index",String(index));
+    if(next&&next!==img.src){
+      img.src=next;
+      return;
+    }
+    index++;
+  }
+  img.onerror=null;
+  img.style.setProperty("display","none","important");
+  const fallback=fallbackSelector
+    ?img.parentElement&&img.parentElement.querySelector(fallbackSelector)
+    :img.parentElement&&img.parentElement.querySelector(".batbot-team-crest-fallback");
+  if(fallback)fallback.style.setProperty("display","flex","important");
+}
+
 function batbotLocalTeamImageFallback(img){
-  batbotHideTeamImage(img);
+  batbotTryNextImage(img,".batbot-team-crest-fallback");
 }
 
 function renderBatBotTeamFlag(value,teamName,countryCode,teamId,teamMetadata){
@@ -5237,17 +5285,20 @@ function renderBatBotTeamFlag(value,teamName,countryCode,teamId,teamMetadata){
   const name=String(teamName||"Équipe");
   const initials=batbotTeamInitials(name);
 
-  const explicitNational=typeof meta.is_national==="boolean"
-    ?meta.is_national
-    :typeof meta.isNational==="boolean"
-      ?meta.isNational
-      :String(meta.team_type||meta.teamType||meta.type||"").toLowerCase()==="national";
+  const nationalFlagValue=[
+    meta.is_national,meta.isNational,meta.national_team,
+    meta.nationalTeam,meta.is_national_team
+  ].find(value=>typeof value==="boolean");
+  const nationalType=String(meta.team_type||meta.teamType||meta.type||"").toLowerCase().trim();
+  const explicitNational=nationalFlagValue!==undefined
+    ?nationalFlagValue
+    :["national","national_team","national team","national-team"].includes(nationalType);
 
   const code=String(
     meta.country_code||meta.countryCode||meta.country_iso||
     meta.countryIso||meta.geo||countryCode||""
   ).trim().toUpperCase();
-  const validCode=/^[A-Z]{2}$/.test(code)?code:"";
+  const validCode=/^[A-Z]{2}$/.test(code) && code!=="UK" ? code : "";
 
   const nationalClass=explicitNational
     ?" batbot-crest-national-flag"+(validCode?" batbot-crest-country-"+validCode.toLowerCase():"")
@@ -5276,19 +5327,29 @@ function renderBatBotTeamFlag(value,teamName,countryCode,teamId,teamMetadata){
     "al khaleej":"al-khaleej","al-khaleej":"al-khaleej"
   };
 
-  let imageUrl="";
-  if(explicitNational){
-    if(validCode){
-      imageUrl="/football-logos/flags/"+validCode.toLowerCase()+".svg";
-    }else if(/^(https?:)?\/\//i.test(raw)||raw.startsWith("/")){
-      imageUrl=/^\/\//.test(raw)?"https:"+raw:raw;
-    }
-  }else{
-    const local=batBotLocalTeamLogoUrl(name);
-    const looksLikeImage=/^(https?:)?\/\//i.test(raw)||raw.startsWith("/")||raw.startsWith("data:image/");
-    imageUrl=local||(looksLikeImage?(/^\/\//.test(raw)?"https:"+raw:raw):"");
-  }
+  const local=explicitNational
+    ?(validCode?"/football-logos/flags/"+validCode.toLowerCase()+".svg":"")
+    :batBotLocalTeamLogoUrl(name);
 
+  const alternatives=explicitNational
+    ?[
+      local,
+      meta.flag,
+      meta.flag_url,meta.flagUrl,
+      ...(Array.isArray(meta.flag_candidates)?meta.flag_candidates:[]),
+      raw
+    ]
+    :[
+      local,
+      ...(Array.isArray(meta.logo_candidates)?meta.logo_candidates:[]),
+      meta.logo,meta.crest,meta.image,
+      meta.logo_url,meta.logoUrl,meta.image_url,meta.imageUrl,
+      meta.logo_file,meta.badge,
+      raw
+    ];
+
+  const candidates=batbotImageCandidateList(alternatives);
+  const imageUrl=candidates[0]||"";
   const clubClass=!explicitNational&&clubAliases[clubKey]
     ?" batbot-club-"+clubAliases[clubKey]
     :"";
@@ -5298,6 +5359,7 @@ function renderBatBotTeamFlag(value,teamName,countryCode,teamId,teamMetadata){
   if(imageUrl){
     return '<span class="'+classes+'">'
       +'<img src="'+escapeHtml(imageUrl)+'" alt="'+escapeHtml(name)+'" loading="lazy"'
+      +' data-image-candidates="'+escapeHtml(JSON.stringify(candidates))+'" data-image-index="0"'
       +' onerror="batbotLocalTeamImageFallback(this)">'
       +'<span class="batbot-team-crest-fallback" aria-hidden="true" style="display:none;align-items:center;justify-content:center">'
       +escapeHtml(initials)+'</span></span>';
@@ -6075,32 +6137,28 @@ function showFinishedFootballMatch(item){
 
 
 function batbotCompetitionImageError(img){
-  img.onerror=null;
-  img.style.display="none";
-  if(img.nextElementSibling){
-    img.nextElementSibling.style.display="inline-flex";
-  }
+  batbotTryNextImage(img,".batbot-competition-emblem-fallback");
 }
 
-function renderBatBotCompetitionEmblem(value,name,large){
+function renderBatBotCompetitionEmblem(value,name,large,extraCandidates){
   const local=batBotLocalCompetitionLogoUrl(name);
-  const remote=String(value||"").trim();
-  const safeRemote=/^(https?:)?\/\//i.test(remote)||remote.startsWith("/")
-    ?(/^\/\//.test(remote)?"https:"+remote:remote)
-    :"";
-  const imageUrl=local||safeRemote;
+  const candidates=batbotImageCandidateList([
+    local,
+    ...(Array.isArray(extraCandidates)?extraCandidates:[]),
+    ...(Array.isArray(value)?value:[value])
+  ]);
+  const imageUrl=candidates[0]||"";
   const size=large?44:20;
   const style=large
     ?"width:44px;height:44px;object-fit:contain;vertical-align:middle"
     :"width:20px;height:20px;object-fit:contain;vertical-align:middle;margin-right:6px";
   const image=imageUrl
-    ?'<img src="'+escapeHtml(imageUrl)+'" alt="" loading="lazy" style="'+style+'" onerror="batbotCompetitionImageError(this)">'
+    ?'<img src="'+escapeHtml(imageUrl)+'" alt="" loading="lazy" style="'+style+'" data-image-candidates="'+escapeHtml(JSON.stringify(candidates))+'" data-image-index="0" onerror="batbotCompetitionImageError(this)">'
     :"";
   return '<span class="batbot-competition-emblem" style="display:inline-flex;align-items:center;justify-content:center;flex:0 0 auto;width:'+size+'px;height:'+size+'px;">'
     +image
-    +'<span aria-hidden="true" style="display:'+(image?'none':'inline-flex')+';align-items:center;justify-content:center;width:'+size+'px;height:'+size+'px;font-size:'+(large?32:16)+'px;">🏆</span></span>';
+    +'<span class="batbot-competition-emblem-fallback" aria-hidden="true" style="display:'+(image?'none':'inline-flex')+';align-items:center;justify-content:center;width:'+size+'px;height:'+size+'px;font-size:'+(large?32:16)+'px;">🏆</span></span>';
 }
-
 function renderBatBotLivePitchBackground(){
   return '<div class="batbot-match-pitch-bg" aria-hidden="true"><div class="batbot-match-pitch-surface">'+
     '<svg viewBox="0 0 100 100" preserveAspectRatio="none"><g fill="none" stroke="rgba(210,235,255,.72)" stroke-width=".65">'+
@@ -6313,7 +6371,7 @@ function renderFootballFixtures(fixtures,checkedDate){
   box.innerHTML=fixtures.slice(0,visibleCount).map(function(item,index){
     const f=item.fixture||{},teams=item.teams||{},league=item.league||{},homeTeam=teams.home||{},awayTeam=teams.away||{},home=translateFootballTeamName(homeTeam.display_name||homeTeam.name||"Équipe 1"),away=translateFootballTeamName(awayTeam.display_name||awayTeam.name||"Équipe 2");
     const homeBadge=renderBatBotTeamFlag(homeTeam.logo||item.home_logo||item.home_team_logo||homeTeam.logo_url||homeTeam.image_url||"",homeTeam.name,homeTeam.country_code||homeTeam.countryCode||homeTeam.country,homeTeam.id,homeTeam),awayBadge=renderBatBotTeamFlag(awayTeam.logo||item.away_logo||item.away_team_logo||awayTeam.logo_url||awayTeam.image_url||"",awayTeam.name,awayTeam.country_code||awayTeam.countryCode||awayTeam.country,awayTeam.id,awayTeam);
-    const competitionEmblem=renderBatBotCompetitionEmblem(league.emblem||league.logo||league.image||league.logo_url||league.logoUrl,league.name);
+    const competitionEmblem=renderBatBotCompetitionEmblem(league.emblem||league.logo||league.image||league.logo_url||league.logoUrl,league.name,false,league.emblem_candidates);
     const date=formatFootballDateTime(f.date),finished=isFinishedFixture(item),live=isLiveFixture(item),blocked=isNonAnalyzableFixture(item),status=finished?"Terminé":live?"En direct":translateFootballStatus(f.status?.long||f.status?.short||"Programmé"),score=footballFixtureScore(item);
     let action="";
     if(finished)action='<button type="button" class="btn secondary" style="width:100%;margin-top:12px" data-batbot-result-index="'+index+'">📊 Voir le résultat</button>';
@@ -6342,14 +6400,14 @@ function renderBatBotLeagueFixtures(fixtures){
   const groups=new Map();
   all.forEach(function(item,index){
     const league=item?.league||{};const name=league.name||"Autres compétitions";const country=league.country||league.area||"";const key=String(league.id||"")+"|"+country+"|"+name;
-    if(!groups.has(key))groups.set(key,{key,name,country,logo:league.logo||league.emblem||league.image||league.logo_url||league.logoUrl||"",items:[]});
+    if(!groups.has(key))groups.set(key,{key,name,country,logo:league.emblem||league.logo||league.image||league.logo_url||league.logoUrl||"",emblem_candidates:league.emblem_candidates||[],items:[]});
     groups.get(key).items.push({item,index});
   });
   const sorted=Array.from(groups.values()).sort((a,b)=>(a.name).localeCompare(b.name,"fr"));
   const selected=window.batBotSelectedLeagueKey||"";
   if(!selected){
     list.innerHTML='<div class="batbot-league-grid">'+sorted.map(function(group){
-      const logo=renderBatBotCompetitionEmblem(group.logo,group.name,true)||'<span class="batbot-league-logo-fallback">🏆</span>';
+      const logo=renderBatBotCompetitionEmblem(group.logo,group.name,true,group.emblem_candidates)||'<span class="batbot-league-logo-fallback">🏆</span>';
       const wideLogo=/dfb[\s-]*pokal|dfb cup/i.test(group.name);
       return '<button type="button" class="batbot-league-tile" data-batbot-open-league="'+escapeHtml(group.key)+'"><span class="batbot-league-tile-logo'+(wideLogo?' batbot-league-tile-logo-wide':'')+'">'+logo+'</span><strong>'+escapeHtml(translateFootballCompetition(group.name))+'</strong><small>'+escapeHtml(translateFootballCountry(group.country||"Compétition"))+' · '+group.items.length+' match(s)</small></button>';
     }).join('')+'</div>';
@@ -6377,7 +6435,7 @@ function renderBatBotLeagueFixtures(fixtures){
     const awayBadge=renderBatBotTeamFlag(awayLogo,awayTeam.name||away,awayCountry,awayId,awayTeam);
     return '<article class="batbot-league-match"><div class="batbot-league-match-teams"><span>'+homeBadge+' <span class="batbot-team-label">'+renderBatBotTeamKit(homeTeam.name||home)+escapeHtml(home)+'</span></span><b>VS</b><span>'+awayBadge+' <span class="batbot-team-label">'+renderBatBotTeamKit(awayTeam.name||away)+escapeHtml(away)+'</span></span></div><div class="batbot-league-match-meta">'+escapeHtml(date)+' · '+escapeHtml(statusText)+'</div>'+action+detailsAction+'</article>';
   }).join("");
-  list.innerHTML='<button type="button" class="btn secondary" id="batbotLeagueBack">← Tous les championnats</button><div class="batbot-league-group-title">'+(renderBatBotCompetitionEmblem(group.logo,group.name,true)||'🏆')+' <span>'+escapeHtml(translateFootballCompetition(group.name))+'</span></div>'+rows;
+  list.innerHTML='<button type="button" class="btn secondary" id="batbotLeagueBack">← Tous les championnats</button><div class="batbot-league-group-title">'+(renderBatBotCompetitionEmblem(group.logo,group.name,true,group.emblem_candidates)||'🏆')+' <span>'+escapeHtml(translateFootballCompetition(group.name))+'</span></div>'+rows;
   const back=list.querySelector('#batbotLeagueBack');if(back)back.addEventListener('click',function(){window.batBotSelectedLeagueKey="";renderBatBotLeagueFixtures(all);});
   list.querySelectorAll('[data-batbot-league-fixture]').forEach(function(button){button.addEventListener('click',function(){const item=window.batBotDailyFixtures?.[Number(button.dataset.batbotLeagueFixture)];if(!item)return; analyzeFootballMatch(item.teams?.home?.name||"",item.teams?.away?.name||"",item.teams?.home?.id,item.teams?.away?.id,item);});});
   list.querySelectorAll('[data-batbot-league-details]').forEach(function(button){button.addEventListener('click',function(){const item=window.batBotDailyFixtures?.[Number(button.dataset.batbotLeagueDetails)];if(item)openBatBotFixtureDetails(item,button);});});
@@ -6922,19 +6980,67 @@ function normalizeFootballClientMatch(match,index){
   const league=match?.league||match?.competition||{};
   const homeId=homeObj.id??homeObj.team_id??homeObj.teamId??match?.home_id??match?.home_team_id??match?.homeTeam?.id??match?.homeTeam?.team_id??match?.homeTeam?.teamId??match?.home_team_data?.id??match?.home_team_data?.team_id??match?.home_team_data?.teamId??null;
   const awayId=awayObj.id??awayObj.team_id??awayObj.teamId??match?.away_id??match?.away_team_id??match?.awayTeam?.id??match?.awayTeam?.team_id??match?.awayTeam?.teamId??match?.away_team_data?.id??match?.away_team_data?.team_id??match?.away_team_data?.teamId??null;
-  const homeLogo=homeObj.logo||homeObj.image||homeObj.crest||homeObj.logo_url||homeObj.logoUrl||homeObj.image_url||homeObj.imageUrl||homeObj.badge||match?.home_logo||match?.home_team_logo||match?.homeTeam?.logo||match?.homeTeam?.image||match?.home_team_data?.logo||match?.fixture?.teams?.home?.logo||match?.teams?.home?.logo_url||match?.teams?.home?.image_url||null;
-  const awayLogo=awayObj.logo||awayObj.image||awayObj.crest||awayObj.logo_url||awayObj.logoUrl||awayObj.image_url||awayObj.imageUrl||awayObj.badge||match?.away_logo||match?.away_team_logo||match?.awayTeam?.logo||match?.awayTeam?.image||match?.away_team_data?.logo||match?.fixture?.teams?.away?.logo||match?.teams?.away?.logo_url||match?.teams?.away?.image_url||null;
+  const collectClientVisuals=(...values)=>{
+    const result=[];
+    for(const value of values){
+      const candidate=typeof value==="string"?value.trim():
+        value&&typeof value==="object"?String(value.url||value.src||value.href||"").trim():"";
+      if(candidate&&!result.includes(candidate))result.push(candidate);
+    }
+    return result;
+  };
+  const homeLogoCandidates=collectClientVisuals(
+    ...(Array.isArray(homeObj.logo_candidates)?homeObj.logo_candidates:[]),
+    homeObj.logo,homeObj.crest,homeObj.image,homeObj.logo_url,
+    homeObj.logoUrl,homeObj.image_url,homeObj.imageUrl,
+    homeObj.logo_file,homeObj.badge,homeObj.team_badge,
+    match?.home_logo,match?.home_team_logo,
+    match?.homeTeam?.logo,match?.homeTeam?.crest,match?.homeTeam?.image,
+    match?.home_team_data?.logo,match?.home_team_data?.crest,
+    match?.home_team_data?.image,match?.home_team_data?.logo_file,
+    match?.fixture?.teams?.home?.logo
+  );
+  const awayLogoCandidates=collectClientVisuals(
+    ...(Array.isArray(awayObj.logo_candidates)?awayObj.logo_candidates:[]),
+    awayObj.logo,awayObj.crest,awayObj.image,awayObj.logo_url,
+    awayObj.logoUrl,awayObj.image_url,awayObj.imageUrl,
+    awayObj.logo_file,awayObj.badge,awayObj.team_badge,
+    match?.away_logo,match?.away_team_logo,
+    match?.awayTeam?.logo,match?.awayTeam?.crest,match?.awayTeam?.image,
+    match?.away_team_data?.logo,match?.away_team_data?.crest,
+    match?.away_team_data?.image,match?.away_team_data?.logo_file,
+    match?.fixture?.teams?.away?.logo
+  );
+  const homeLogo=homeLogoCandidates[0]||null;
+  const awayLogo=awayLogoCandidates[0]||null;
+  const homeFlag=collectClientVisuals(
+    homeObj.flag,homeObj.flag_url,homeObj.flagUrl,
+    match?.home_flag,match?.homeTeam?.flag,match?.home_team_data?.flag
+  )[0]||null;
+  const awayFlag=collectClientVisuals(
+    awayObj.flag,awayObj.flag_url,awayObj.flagUrl,
+    match?.away_flag,match?.awayTeam?.flag,match?.away_team_data?.flag
+  )[0]||null;
+  const leagueEmblemCandidates=collectClientVisuals(
+    ...(Array.isArray(league?.emblem_candidates)?league.emblem_candidates:[]),
+    league?.emblem,league?.logo,league?.image,league?.crest,
+    league?.logo_url,league?.logoUrl,league?.image_url,league?.imageUrl,
+    league?.logo_file,league?.badge,
+    match?.league_emblem,match?.competition_emblem,
+    match?.league_logo,match?.competition_logo
+  );
+  const leagueEmblem=leagueEmblemCandidates[0]||null;
   return {
     ...match,
     fixture:{...(match?.fixture||{}),id:match?.fixture?.id??match?.id??null,date,status:{short,long:translateFootballStatus(displayStatus)}},
     teams:{
-      home:{...homeObj,id:homeId==null?null:String(homeId),name:homeName,display_name:translateFootballTeamName(homeName),logo:homeLogo},
-      away:{...awayObj,id:awayId==null?null:String(awayId),name:awayName,display_name:translateFootballTeamName(awayName),logo:awayLogo}
+      home:{...homeObj,id:homeId==null?null:String(homeId),name:homeName,display_name:translateFootballTeamName(homeName),logo:homeLogo,logo_candidates:homeLogoCandidates,flag:homeFlag},
+      away:{...awayObj,id:awayId==null?null:String(awayId),name:awayName,display_name:translateFootballTeamName(awayName),logo:awayLogo,logo_candidates:awayLogoCandidates,flag:awayFlag}
     },
     league:{
       ...(typeof league==="object"?league:{}),
       name:league?.name||match?.league_name||match?.competition?.name||(typeof match?.competition==="string"?match.competition:null)||"Compétition",
-      emblem:league?.emblem||league?.logo||league?.image||league?.crest||league?.logo_url||league?.logoUrl||league?.image_url||league?.imageUrl||match?.league_emblem||match?.competition_emblem||match?.league_logo||match?.competition_logo||null
+      emblem:leagueEmblem,emblem_candidates:leagueEmblemCandidates
     },
     goals:{home:homeScore===null?null:Number(homeScore),away:awayScore===null?null:Number(awayScore)},
     sportapi:match?.sportapi||{},

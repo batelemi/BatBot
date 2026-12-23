@@ -77,22 +77,50 @@ function normalizeFixture(match) {
     match.homeTeam?.id ?? match.home_team_data?.id ?? homeObj.id ?? null;
   const awayId = match.away_id ?? match.away_team_id ??
     match.awayTeam?.id ?? match.away_team_data?.id ?? awayObj.id ?? null;
-  // SportAPI peut exposer les visuels sous plusieurs noms selon le format de réponse.
-  // On conserve en priorité les URL fournies par SportAPI.ai.
-  const homeLogo = match.home_logo || match.home_team_logo ||
-    match.homeTeam?.logo || match.homeTeam?.crest || match.homeTeam?.image ||
-    match.homeTeam?.logoUrl || match.home_team_data?.logo ||
-    match.home_team_data?.crest || match.home_team_data?.image ||
-    homeObj.logo || homeObj.crest || homeObj.image || homeObj.logo_url ||
-    homeObj.logoUrl || homeObj.image_url || homeObj.imageUrl ||
-    homeObj.logo_file || homeObj.badge || homeObj.flag || null;
-  const awayLogo = match.away_logo || match.away_team_logo ||
-    match.awayTeam?.logo || match.awayTeam?.crest || match.awayTeam?.image ||
-    match.awayTeam?.logoUrl || match.away_team_data?.logo ||
-    match.away_team_data?.crest || match.away_team_data?.image ||
-    awayObj.logo || awayObj.crest || awayObj.image || awayObj.logo_url ||
-    awayObj.logoUrl || awayObj.image_url || awayObj.imageUrl ||
-    awayObj.logo_file || awayObj.badge || awayObj.flag || null;
+  // Conserver les sources visuelles sans mélanger logo et drapeau.
+  const collectVisualCandidates = (...values) => {
+    const candidates = [];
+    for (const value of values) {
+      const candidate = typeof value === 'string'
+        ? value.trim()
+        : value && typeof value === 'object'
+          ? String(value.url || value.src || value.href || '').trim()
+          : '';
+      if (candidate && !candidates.includes(candidate)) candidates.push(candidate);
+    }
+    return candidates;
+  };
+
+  const homeLogoCandidates = collectVisualCandidates(
+    homeObj.logo, homeObj.crest, homeObj.image, homeObj.logo_url,
+    homeObj.logoUrl, homeObj.image_url, homeObj.imageUrl,
+    homeObj.logo_file, homeObj.badge, homeObj.team_badge,
+    match.home_logo, match.home_team_logo,
+    match.homeTeam?.logo, match.homeTeam?.crest, match.homeTeam?.image,
+    match.homeTeam?.logoUrl, match.home_team_data?.logo,
+    match.home_team_data?.crest, match.home_team_data?.image,
+    match.home_team_data?.logo_file
+  );
+  const awayLogoCandidates = collectVisualCandidates(
+    awayObj.logo, awayObj.crest, awayObj.image, awayObj.logo_url,
+    awayObj.logoUrl, awayObj.image_url, awayObj.imageUrl,
+    awayObj.logo_file, awayObj.badge, awayObj.team_badge,
+    match.away_logo, match.away_team_logo,
+    match.awayTeam?.logo, match.awayTeam?.crest, match.awayTeam?.image,
+    match.awayTeam?.logoUrl, match.away_team_data?.logo,
+    match.away_team_data?.crest, match.away_team_data?.image,
+    match.away_team_data?.logo_file
+  );
+  const homeLogo = homeLogoCandidates[0] || null;
+  const awayLogo = awayLogoCandidates[0] || null;
+  const homeFlag = collectVisualCandidates(
+    homeObj.flag, homeObj.flag_url, homeObj.flagUrl,
+    match.home_flag, match.homeTeam?.flag, match.home_team_data?.flag
+  )[0] || null;
+  const awayFlag = collectVisualCandidates(
+    awayObj.flag, awayObj.flag_url, awayObj.flagUrl,
+    match.away_flag, match.awayTeam?.flag, match.away_team_data?.flag
+  )[0] || null;
   // Préserver les métadonnées SportAPI sans confondre club et sélection.
   const normalizeTeamMetadata = (team, side) => {
     const prefix = side === 'home' ? 'home' : 'away';
@@ -139,12 +167,14 @@ function normalizeFixture(match) {
   const leagueId = match.league_id ?? leagueObj.id ?? null;
   const leagueName = (typeof leagueObj === 'object' ? leagueObj.name : leagueObj) ||
     match.league_name || 'Compétition inconnue';
-  const leagueEmblem = match.league_emblem || match.competition_emblem ||
-    match.league_logo || match.competition_logo ||
-    (typeof leagueObj === 'object' && leagueObj
-      ? leagueObj.emblem || leagueObj.logo || leagueObj.image || leagueObj.crest ||
-        leagueObj.logo_url || leagueObj.logoUrl || leagueObj.image_url || leagueObj.imageUrl
-      : null) || null;
+  const leagueEmblemCandidates = collectVisualCandidates(
+    match.league_emblem, match.competition_emblem,
+    match.league_logo, match.competition_logo,
+    leagueObj.emblem, leagueObj.logo, leagueObj.image, leagueObj.crest,
+    leagueObj.logo_url, leagueObj.logoUrl, leagueObj.image_url,
+    leagueObj.imageUrl, leagueObj.logo_file, leagueObj.badge
+  );
+  const leagueEmblem = leagueEmblemCandidates[0] || null;
 
   return {
     fixture: {
@@ -160,7 +190,8 @@ function normalizeFixture(match) {
         id: homeId == null ? null : String(homeId),
         name: home,
         logo: homeLogo,
-        flag: homeObj.flag || null,
+        logo_candidates: homeLogoCandidates,
+        flag: homeFlag,
         slug: homeObj.slug || null,
         ...homeMetadata
       },
@@ -168,7 +199,8 @@ function normalizeFixture(match) {
         id: awayId == null ? null : String(awayId),
         name: away,
         logo: awayLogo,
-        flag: awayObj.flag || null,
+        logo_candidates: awayLogoCandidates,
+        flag: awayFlag,
         slug: awayObj.slug || null,
         ...awayMetadata
       }
@@ -176,7 +208,8 @@ function normalizeFixture(match) {
     league: {
       id: leagueId == null ? null : String(leagueId),
       name: String(leagueName),
-      emblem: leagueEmblem
+      emblem: leagueEmblem,
+      emblem_candidates: leagueEmblemCandidates
     },
     goals: {
       home: validScore ? Number(homeScore) : null,
