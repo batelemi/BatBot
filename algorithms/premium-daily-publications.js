@@ -293,7 +293,10 @@ async function preparePremiumDailyPicks(targetDate) {
           prepared_picks = $3::jsonb,
           updated_at = NOW()
       WHERE state_key = $1
-        AND prepared_for IS DISTINCT FROM $2::date
+        AND (
+          prepared_for IS DISTINCT FROM $2::date
+          OR COALESCE(jsonb_array_length(prepared_picks), 0) = 0
+        )
         AND published_for IS DISTINCT FROM $2::date
       RETURNING prepared_for
     `, [STATE_KEY, targetDate, JSON.stringify(picks)]);
@@ -844,17 +847,34 @@ function startPremiumDailyPublicationScheduler() {
 
       try {
         let result = await publishPremiumDailyPicks(date);
+        let preparationAttempted = false;
 
         if (!result.published && !result.empty) {
+          preparationAttempted = true;
           const preparation = await preparePremiumDailyPicks(date);
+
           if (!preparation.skipped && preparation.prepared) {
             result = await publishPremiumDailyPicks(date);
           }
         }
 
         if (result.empty) {
-          console.log(`BATBOT : aucune publication Premium admissible pour ${date}.`);
-          schedulePublication();
+          console.log(`BATBOT : aucune publication Premium admissible pour ${date}. Nouvelle tentative dans 5 minutes.`);
+
+          if (!preparationAttempted) {
+            const preparation = await preparePremiumDailyPicks(date);
+
+            if (!preparation.skipped && preparation.prepared === true && preparation.count > 0) {
+              result = await publishPremiumDailyPicks(date);
+            }
+          }
+
+          if (result.published === true) {
+            schedulePublication();
+            return;
+          }
+
+          schedulePublication(RETRY_INTERVAL_MS, date);
           return;
         }
 
