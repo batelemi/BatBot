@@ -225,13 +225,13 @@ async function preparePremiumDailyPicks(targetDate) {
         const model = result.model || {};
         const code = model.recommendationCode;
 
-        if (result.ready !== true) {
-          diagnostic.notReady++;
+        if (result.sufficientData !== true) {
+          diagnostic.insufficientData++;
           continue;
         }
 
-        if (result.sufficientData !== true) {
-          diagnostic.insufficientData++;
+        if (result.ready !== true) {
+          diagnostic.notReady++;
           continue;
         }
 

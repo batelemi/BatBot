@@ -537,12 +537,28 @@ async function analyzeSportApiMatches(fixtures, options = {}) {
 
     if (quotaError) throw quotaError;
 
-    const homeHistory = historyResults[0].status === 'fulfilled'
-      && Array.isArray(historyResults[0].value)
+    const historyErrors = historyResults
+      .filter(result => result.status === 'rejected');
+
+    if (historyErrors.length > 0) {
+      const messages = historyErrors.map(result =>
+        result.reason?.message || 'Erreur inconnue'
+      );
+
+      const error = new Error(
+        `Récupération des historiques SportAPI.ai impossible pour ${homeName} - ${awayName} : ` +
+        messages.join(' ; ')
+      );
+
+      error.code = 'SPORTAPI_HISTORY_FETCH_FAILED';
+      error.retryable = true;
+      throw error;
+    }
+
+    const homeHistory = Array.isArray(historyResults[0].value)
       ? historyResults[0].value : [];
 
-    const awayHistory = historyResults[1].status === 'fulfilled'
-      && Array.isArray(historyResults[1].value)
+    const awayHistory = Array.isArray(historyResults[1].value)
       ? historyResults[1].value : [];
     const homeStats = collectTeamStats(homeHistory, homeId, homeName);
     const awayStats = collectTeamStats(awayHistory, awayId, awayName);

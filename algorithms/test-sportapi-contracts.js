@@ -173,6 +173,8 @@ function historyFor(teamId) {
   const monthlyUsage = new Map();
 
   const fakePool = {
+    forceDailyLimit: false,
+
     async query(sql) {
       if (sql.includes('CREATE TABLE')) return { rows: [] };
       throw new Error(`Requête inattendue sur le pool : ${sql}`);
@@ -218,6 +220,10 @@ function historyFor(teamId) {
           const [date, limit] = params;
           const count = usage.get(date) || 0;
 
+          if (isDaily && fakePool.forceDailyLimit) {
+            return { rows: [] };
+          }
+
           if (count >= limit) return { rows: [] };
 
           usage.set(date, count + 1);
@@ -259,6 +265,57 @@ function historyFor(teamId) {
     assert.equal(result.matches[0].sufficientData, true);
     assert.equal(result.matches[0].model.ready, true);
     assert.equal(result.matches[0].model.sufficientData, true);
+
+    // Une panne réseau doit être signalée comme temporaire.
+    global.fetch = async () => {
+      throw new Error('Panne réseau simulée');
+    };
+
+    await assert.rejects(
+      analyzeSportApiMatches([{
+        fixture: { id: 'fixture-network-error' },
+        teams: {
+          home: { id: 811, name: 'Network Alpha' },
+          away: { id: 822, name: 'Network Beta' }
+        }
+      }], { apiKey: 'test-key' }),
+      error =>
+        error.code === 'SPORTAPI_HISTORY_FETCH_FAILED' &&
+        error.retryable === true
+    );
+
+    console.log('TEST PANNE HISTORIQUE ET NOUVELLE TENTATIVE : OK');
+
+    // Un quota journalier refusé doit conserver son code spécifique.
+    fakePool.forceDailyLimit = true;
+
+    global.fetch = async () => {
+      throw new Error('Le réseau ne doit pas être appelé si le quota est bloqué.');
+    };
+
+    await assert.rejects(
+      analyzeSportApiMatches([{
+        fixture: { id: 'fixture-quota-error' },
+        teams: {
+          home: { id: 911, name: 'Quota Alpha' },
+          away: { id: 922, name: 'Quota Beta' }
+        }
+      }], { apiKey: 'test-key' }),
+      error => error.code === 'SPORTAPI_DAILY_LIMIT'
+    );
+
+    fakePool.forceDailyLimit = false;
+
+    console.log('TEST REFUS DU QUOTA JOURNALIER : OK');
+
+    global.fetch = async (url) => {
+      const teamId = String(url).endsWith('/teams/11') ? 11 : 22;
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({ success: true, results: historyFor(teamId) })
+      };
+    };
 
     // Des identifiants manquants doivent entraîner un refus explicite.
     const invalidResult = await analyzeSportApiMatches([{

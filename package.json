@@ -6,7 +6,8 @@
   "scripts": {
     "start": "node server.js",
     "test:odds": "node algorithms/test-sportapi-odds.js",
-    "db:migrate:postgres": "node scripts/migrate-sqlite-to-postgres.js"
+    "db:migrate:postgres": "node scripts/migrate-sqlite-to-postgres.js",
+    "test:premium": "node algorithms/test-premium-daily-publications.js"
   },
   "dependencies": {
     "bcryptjs": "^2.4.3",
