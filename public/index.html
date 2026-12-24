@@ -7542,7 +7542,7 @@ function organizeAdminPanel(){
     const button=document.createElement("button");
     button.type="button";
     button.className="admin-tool-btn";
-    button.innerHTML='<span class="admin-tool-icon">'+(["👥","⚙️","🏆","🎁","🔑","📊"][index]||"🛠️")+'</span><span class="admin-tool-label">'+label.replace(/^[^\wÀ-ÿ]+/,"")+'</span><span class="admin-tool-arrow">›</span>';
+    button.innerHTML='<span class="admin-tool-icon">'+(["👥","⚙️","🔔","📲","📢","💳","🏆","🎁","🔑","📊","👥","💸","📄"][index]||"🛠️")+'</span><span class="admin-tool-label">'+label.replace(/^[^\wÀ-ÿ]+/,"")+'</span><span class="admin-tool-arrow">›</span>';
     button.addEventListener("click",function(){
       if(modal._activeCard)close();
       title.textContent=label;
@@ -11231,16 +11231,21 @@ function closeSheet(){sheet.classList.remove('open');sheetBackdrop.classList.rem
         ]},
         community:{title:'Communauté',icon:'fa-solid fa-users',subtitle:'Messages et pronostics de la communauté',items:[
           [2,'Gestion des messages','fa-solid fa-bell'],
-          [3,'Gestion des pronostics','fa-solid fa-bullhorn']
+          [4,'Gestion des pronostics','fa-solid fa-bullhorn']
         ]},
-        finance:{title:'Abonnement',icon:'fa-solid fa-wallet',subtitle:'Demandes de paiement à vérifier',items:[
-          [4,'Demandes de paiement manuel','fa-solid fa-wallet']
+        finance:{title:'Abonnement',icon:'fa-solid fa-wallet',subtitle:'Demandes de paiement et gestion des reçus',items:[
+          [5,'Demandes de paiement et reçus','fa-solid fa-receipt']
         ]},
         more:{title:'Plus',icon:'fa-solid fa-gear',subtitle:'Configuration et outils administrateur',items:[
           [1,'Paramètres modifiables','fa-solid fa-sliders'],
-          [5,'Gestion des bookmakers','fa-solid fa-chart-column'],
-          [9,'Parrains actifs','fa-solid fa-users'],
-          [10,'Demandes de retrait','fa-solid fa-wallet']
+          [3,'Notifications push administratives','fa-solid fa-mobile-screen'],
+          [6,'Gestion des bookmakers','fa-solid fa-chart-column'],
+          [7,'Gestion des coupons','fa-solid fa-ticket'],
+          [8,'Demandes de mot de passe','fa-solid fa-key'],
+          [9,'Probabilités du jour','fa-solid fa-chart-pie'],
+          [10,'Parrains actifs','fa-solid fa-users'],
+          [11,'Demandes de retrait','fa-solid fa-wallet'],
+          [12,'Conditions d’utilisation','fa-solid fa-file-lines']
         ]}
       };
       const cfg=configs[key];
