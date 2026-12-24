@@ -384,12 +384,9 @@ async function prepareDailyPicks(targetDate) {
       : getAbidjanMidnight(targetDate);
     const end = new Date(start.getTime() + 24 * 60 * 60 * 1000);
 
-    const dates = [targetDate];
-    const lastIncludedMoment = new Date(end.getTime() - 1);
-
-    if (getAbidjanDate(lastIncludedMoment) !== targetDate) {
-      dates.push(getNextDate(targetDate));
-    }
+    // SportAPI classe son calendrier en CET/CEST.
+    // Récupérer aussi le lendemain pour couvrir toute la journée UTC d'Abidjan.
+    const dates = [targetDate, getNextDate(targetDate)];
 
     const fixturesById = new Map();
 
