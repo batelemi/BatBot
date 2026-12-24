@@ -3555,6 +3555,13 @@ function showDashboard(user){
 
   user=user||{};
   window.batBotCurrentUser=user;
+
+  // Demander les notifications Android uniquement après l'accès au tableau de bord.
+  if(window.BatBotAndroid &&
+     typeof window.BatBotAndroid.requestNotificationPermissionAfterLogin==="function"){
+    window.BatBotAndroid.requestNotificationPermissionAfterLogin();
+  }
+
   updateProfileStatuses(user);
   const username=user.username||user.name||"";
   const isPremium=Boolean(user.is_subscribed||user.subscribed||user.subscription_active);

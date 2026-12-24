@@ -34,7 +34,7 @@ jobs:
           packages: "platform-tools"
 
       - name: Install Android SDK packages
-        run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
+        run: sdkmanager "platforms;android-35-ext15" "build-tools;35.0.0"
 
       - name: Check signing secrets
         env:
@@ -80,7 +80,7 @@ jobs:
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: BATBOT-PRO-Android-v1.2
+          name: BATBOT-PRO-Android-v1.3
           path: android-app/app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
           retention-days: 14

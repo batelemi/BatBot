@@ -5,6 +5,9 @@ import android.Manifest;
 import android.content.pm.PackageManager;
 import android.os.Build;
 import android.app.DownloadManager;
+import android.content.BroadcastReceiver;
+import android.content.IntentFilter;
+import android.provider.Settings;
 import android.os.Bundle;
 import android.content.Context;
 import android.content.Intent;
@@ -36,6 +39,13 @@ public class MainActivity extends Activity {
     private ValueCallback<Uri[]> filePathCallback;
     private Uri selectedCaptureUri;
     private static final int FILE_CHOOSER_REQUEST_CODE = 7401;
+    private static final int UNKNOWN_APK_REQUEST_CODE = 7402;
+    private static final String APK_DOWNLOAD_PREFS = "batbot_apk_update";
+    private static final String APK_DOWNLOAD_ID_KEY = "download_id";
+    private static final String APK_INSTALL_STARTED_KEY = "install_started";
+    private long apkDownloadId = -1L;
+    private BroadcastReceiver apkDownloadReceiver;
+    private boolean apkReceiverRegistered = false;
 
     public class AndroidBridge {
         @JavascriptInterface
@@ -80,6 +90,16 @@ public class MainActivity extends Activity {
             }
 
             return deviceId;
+        }
+
+        @JavascriptInterface
+        public void requestNotificationPermissionAfterLogin() {
+            runOnUiThread(new Runnable() {
+                @Override
+                public void run() {
+                    requestNotificationPermission();
+                }
+            });
         }
     }
 
@@ -282,10 +302,25 @@ public class MainActivity extends Activity {
     }
 
     private void requestNotificationPermission() {
-        if (Build.VERSION.SDK_INT >= 33) {
-            if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
-                requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 1001);
+        if (Build.VERSION.SDK_INT >= 33
+                && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
+                    != PackageManager.PERMISSION_GRANTED) {
+
+            android.content.SharedPreferences prefs =
+                getSharedPreferences("batbot_device", MODE_PRIVATE);
+
+            if (prefs.getBoolean("notification_permission_requested", false)) {
+                return;
             }
+
+            prefs.edit()
+                .putBoolean("notification_permission_requested", true)
+                .apply();
+
+            requestPermissions(
+                new String[]{Manifest.permission.POST_NOTIFICATIONS},
+                1001
+            );
         }
     }
 
@@ -336,6 +371,163 @@ public class MainActivity extends Activity {
         };
     }
 
+    private void registerApkDownloadReceiver() {
+        if (apkDownloadReceiver != null) return;
+
+        apkDownloadReceiver = new BroadcastReceiver() {
+            @Override
+            public void onReceive(Context context, Intent intent) {
+                if (!DownloadManager.ACTION_DOWNLOAD_COMPLETE.equals(intent.getAction())) {
+                    return;
+                }
+
+                long completedId = intent.getLongExtra(
+                    DownloadManager.EXTRA_DOWNLOAD_ID, -1L
+                );
+
+                long savedId = getSharedPreferences(APK_DOWNLOAD_PREFS, MODE_PRIVATE)
+                    .getLong(APK_DOWNLOAD_ID_KEY, -1L);
+
+                if (completedId == savedId && completedId != -1L) {
+                    handleApkDownloadCompletion(completedId);
+                }
+            }
+        };
+
+        IntentFilter filter = new IntentFilter(
+            DownloadManager.ACTION_DOWNLOAD_COMPLETE
+        );
+
+        if (Build.VERSION.SDK_INT >= 33) {
+            registerReceiver(apkDownloadReceiver, filter, Context.RECEIVER_NOT_EXPORTED);
+        } else {
+            registerReceiver(apkDownloadReceiver, filter);
+        }
+
+        apkReceiverRegistered = true;
+    }
+
+    private void handleApkDownloadCompletion(long downloadId) {
+        DownloadManager manager =
+            (DownloadManager) getSystemService(Context.DOWNLOAD_SERVICE);
+
+        if (manager == null) return;
+
+        DownloadManager.Query query = new DownloadManager.Query();
+        query.setFilterById(downloadId);
+
+        try (android.database.Cursor cursor = manager.query(query)) {
+            if (cursor == null || !cursor.moveToFirst()) return;
+
+            int statusIndex = cursor.getColumnIndex(DownloadManager.COLUMN_STATUS);
+            if (statusIndex < 0) return;
+
+            int status = cursor.getInt(statusIndex);
+
+            if (status == DownloadManager.STATUS_PENDING
+                    || status == DownloadManager.STATUS_RUNNING
+                    || status == DownloadManager.STATUS_PAUSED) {
+                return;
+            }
+
+            if (status == DownloadManager.STATUS_FAILED) {
+                getSharedPreferences(APK_DOWNLOAD_PREFS, MODE_PRIVATE)
+                    .edit()
+                    .remove(APK_DOWNLOAD_ID_KEY)
+                    .apply();
+                apkDownloadId = -1L;
+
+                Toast.makeText(
+                    this,
+                    "Le téléchargement de BATBOT PRO a échoué.",
+                    Toast.LENGTH_LONG
+                ).show();
+                return;
+            }
+
+            if (status != DownloadManager.STATUS_SUCCESSFUL) return;
+
+            Uri apkUri = manager.getUriForDownloadedFile(downloadId);
+
+            if (apkUri == null) {
+                Toast.makeText(
+                    this,
+                    "Fichier APK introuvable après téléchargement.",
+                    Toast.LENGTH_LONG
+                ).show();
+                return;
+            }
+
+            installDownloadedApk(apkUri);
+
+        } catch (Exception e) {
+            Toast.makeText(
+                this,
+                "Impossible de vérifier le téléchargement.",
+                Toast.LENGTH_LONG
+            ).show();
+        }
+    }
+
+    private void installDownloadedApk(Uri apkUri) {
+        android.content.SharedPreferences prefs =
+            getSharedPreferences(APK_DOWNLOAD_PREFS, MODE_PRIVATE);
+
+        if (prefs.getBoolean(APK_INSTALL_STARTED_KEY, false)) return;
+
+        try {
+            if (Build.VERSION.SDK_INT >= 26
+                    && !getPackageManager().canRequestPackageInstalls()) {
+
+                prefs.edit()
+                    .putBoolean(APK_INSTALL_STARTED_KEY, true)
+                    .apply();
+
+                Intent settingsIntent = new Intent(
+                    Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                    Uri.parse("package:" + getPackageName())
+                );
+
+                startActivityForResult(settingsIntent, UNKNOWN_APK_REQUEST_CODE);
+
+                Toast.makeText(
+                    this,
+                    "Autorisez BATBOT PRO à installer la mise à jour.",
+                    Toast.LENGTH_LONG
+                ).show();
+                return;
+            }
+
+            prefs.edit()
+                .putBoolean(APK_INSTALL_STARTED_KEY, true)
+                .remove(APK_DOWNLOAD_ID_KEY)
+                .apply();
+
+            apkDownloadId = -1L;
+
+            Intent installIntent = new Intent(Intent.ACTION_INSTALL_PACKAGE);
+            installIntent.setData(apkUri);
+            installIntent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+
+            startActivity(installIntent);
+
+        } catch (ActivityNotFoundException e) {
+            prefs.edit().putBoolean(APK_INSTALL_STARTED_KEY, false).apply();
+            Toast.makeText(
+                this,
+                "Aucun installateur Android disponible.",
+                Toast.LENGTH_LONG
+            ).show();
+        } catch (Exception e) {
+            prefs.edit().putBoolean(APK_INSTALL_STARTED_KEY, false).apply();
+            Toast.makeText(
+                this,
+                "Impossible d'ouvrir l'installateur Android.",
+                Toast.LENGTH_LONG
+            ).show();
+        }
+    }
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -379,7 +571,8 @@ public class MainActivity extends Activity {
                 String host = downloadUri.getHost();
                 String path = downloadUri.getPath();
 
-                if (host == null
+                if (!"https".equalsIgnoreCase(downloadUri.getScheme())
+                        || host == null
                         || !host.equalsIgnoreCase("www.batbot.pro")
                         && !host.equalsIgnoreCase("batbot.pro")
                         || path == null
@@ -418,7 +611,15 @@ public class MainActivity extends Activity {
                     return;
                 }
 
-                manager.enqueue(request);
+                long downloadId = manager.enqueue(request);
+                apkDownloadId = downloadId;
+
+                getSharedPreferences(APK_DOWNLOAD_PREFS, MODE_PRIVATE)
+                    .edit()
+                    .putLong(APK_DOWNLOAD_ID_KEY, downloadId)
+                    .putBoolean(APK_INSTALL_STARTED_KEY, false)
+                    .apply();
+
                 Toast.makeText(this, "Téléchargement de BATBOT PRO lancé.", Toast.LENGTH_LONG).show();
             } catch (Exception e) {
                 Toast.makeText(this, "Impossible de lancer le téléchargement.", Toast.LENGTH_LONG).show();
@@ -497,7 +698,7 @@ public class MainActivity extends Activity {
         webView.setOverScrollMode(View.OVER_SCROLL_NEVER);
 
         setContentView(webView);
-        requestNotificationPermission();
+        registerApkDownloadReceiver();
 
         if (savedInstanceState == null) {
             String notificationUrl = getNotificationDestination(getIntent());
@@ -518,6 +719,23 @@ public class MainActivity extends Activity {
     }
 
     @Override
+    protected void onResume() {
+        super.onResume();
+
+        android.content.SharedPreferences prefs =
+            getSharedPreferences(APK_DOWNLOAD_PREFS, MODE_PRIVATE);
+
+        apkDownloadId = prefs.getLong(APK_DOWNLOAD_ID_KEY, -1L);
+
+        boolean installationStarted =
+            prefs.getBoolean(APK_INSTALL_STARTED_KEY, false);
+
+        if (apkDownloadId != -1L && !installationStarted) {
+            handleApkDownloadCompletion(apkDownloadId);
+        }
+    }
+
+    @Override
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         setIntent(intent);
@@ -530,6 +748,31 @@ public class MainActivity extends Activity {
             int resultCode,
             Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+
+        if (requestCode == UNKNOWN_APK_REQUEST_CODE) {
+            boolean allowed = Build.VERSION.SDK_INT < 26
+                || getPackageManager().canRequestPackageInstalls();
+
+            if (allowed) {
+                getSharedPreferences(APK_DOWNLOAD_PREFS, MODE_PRIVATE)
+                    .edit()
+                    .putBoolean(APK_INSTALL_STARTED_KEY, false)
+                    .apply();
+
+                apkDownloadId = getSharedPreferences(APK_DOWNLOAD_PREFS, MODE_PRIVATE)
+                    .getLong(APK_DOWNLOAD_ID_KEY, -1L);
+
+                if (apkDownloadId != -1L) {
+                    handleApkDownloadCompletion(apkDownloadId);
+                }
+            } else {
+                Toast.makeText(
+                    this,
+                    "Autorisation refusée. La mise à jour reste disponible.",
+                    Toast.LENGTH_LONG
+                ).show();
+            }
+        }
 
         if (requestCode == FILE_CHOOSER_REQUEST_CODE) {
             selectedCaptureUri = null;
@@ -569,6 +812,15 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        if (apkReceiverRegistered && apkDownloadReceiver != null) {
+            try {
+                unregisterReceiver(apkDownloadReceiver);
+            } catch (IllegalArgumentException ignored) {
+            }
+            apkReceiverRegistered = false;
+            apkDownloadReceiver = null;
+        }
+
         if (webView != null) {
             webView.destroy();
             webView = null;
