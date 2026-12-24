@@ -99,6 +99,21 @@ async function initializePremiumDailyPublications(pool) {
     VALUES ($1)
     ON CONFLICT (state_key) DO NOTHING
   `, [STATE_KEY]);
+  await pool.query(`
+    ALTER TABLE batbot_premium_push_outbox
+    ADD COLUMN IF NOT EXISTS had_tokens BOOLEAN NOT NULL DEFAULT FALSE
+  `);
+
+  await pool.query(`
+    UPDATE batbot_premium_push_outbox o
+    SET had_tokens = TRUE
+    WHERE EXISTS (
+      SELECT 1
+      FROM batbot_premium_push_deliveries d
+      WHERE d.outbox_id = o.id
+    )
+  `);
+
 
   databasePool = pool;
   console.log('BATBOT : stockage des publications quotidiennes Premium initialisé.');
@@ -700,8 +715,10 @@ async function processPremiumPushOutbox() {
 
     for (const event of events.rows) {
       const tokens = await client.query(`
-        SELECT id
-        FROM batbot_push_tokens
+        SELECT t.id
+        FROM batbot_push_tokens t
+        JOIN users u ON u.id = t.user_id
+        WHERE COALESCE(u.disabled, FALSE) = FALSE
       `);
 
       if (!tokens.rows.length) continue;
@@ -715,11 +732,19 @@ async function processPremiumPushOutbox() {
         `, [event.id, device.id]);
       }
 
-      const pending = await client.query(`
+      await client.query(`
+        UPDATE batbot_premium_push_outbox
+        SET had_tokens = TRUE
+        WHERE id = $1
+      `, [event.id]);
+
+const pending = await client.query(`
         SELECT d.id, d.push_token_id, t.token
         FROM batbot_premium_push_deliveries d
         JOIN batbot_push_tokens t ON t.id = d.push_token_id
+        JOIN users u ON u.id = t.user_id
         WHERE d.outbox_id = $1
+          AND COALESCE(u.disabled, FALSE) = FALSE
           AND d.sent_at IS NULL
           AND d.attempts < 10
         ORDER BY d.id
@@ -771,14 +796,13 @@ async function processPremiumPushOutbox() {
         UPDATE batbot_premium_push_outbox o
         SET sent_at = NOW()
         WHERE o.id = $1
-          AND EXISTS (
-            SELECT 1 FROM batbot_premium_push_deliveries d
-            WHERE d.outbox_id = o.id
-          )
+          AND o.had_tokens = TRUE
           AND NOT EXISTS (
-            SELECT 1 FROM batbot_premium_push_deliveries d
-            WHERE d.outbox_id = o.id AND d.sent_at IS NULL
-          AND d.attempts < 10
+            SELECT 1
+            FROM batbot_premium_push_deliveries d
+            WHERE d.outbox_id = o.id
+              AND d.sent_at IS NULL
+              AND d.attempts < 10
           )
       `, [event.id]);
     }

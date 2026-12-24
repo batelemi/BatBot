@@ -2964,6 +2964,27 @@ PSG vs Marseille"></textarea>
     </div>
 
 
+    <div class="card" id="adminPushCampaignCard">
+      <h2>📲 Notifications push administratives</h2>
+      <p class="muted">Envoyez une notification directement sur les appareils des membres BATBOT PRO.</p>
+      <input id="adminPushCampaignTitle" maxlength="120" placeholder="Titre de la notification">
+      <textarea id="adminPushCampaignBody" maxlength="1000" placeholder="Écrivez votre notification (1000 caractères maximum)…"></textarea>
+      <label for="adminPushCampaignTarget">Destinataires</label>
+      <select id="adminPushCampaignTarget" onchange="updateAdminPushTargetVisibility()">
+        <option value="all">Tous les membres (gratuits et Premium)</option>
+        <option value="free">Membres gratuits uniquement</option>
+        <option value="premium">Membres Premium uniquement</option>
+        <option value="user">Un membre précis</option>
+      </select>
+      <div id="adminPushUserTargetBox" style="display:none;margin-top:10px">
+        <label for="adminPushCampaignUser">Choisir le membre</label>
+        <select id="adminPushCampaignUser"><option value="">Chargement des membres…</option></select>
+      </div>
+      <button id="adminPublishPushButton" class="btn primary" type="button" onclick="publishAdminPushNotification()">📲 Envoyer la notification push</button>
+      <div id="adminPushCampaignStatus" class="status"></div>
+      <p class="muted">Les notifications push sont indépendantes des annonces visibles pendant 24 heures.</p>
+    </div>
+
     <div class="card" id="adminMemberPredictionsCard">
       <h2>📢 Gestion des pronostics des membres</h2>
       <p class="muted">Contrôlez les publications de la communauté. Vous pouvez consulter chaque contenu et supprimer immédiatement un pronostic si nécessaire.</p>
@@ -7698,6 +7719,142 @@ async function publishBatBotMessage(){
   finally{setLoading("adminPublishMessageButton",false,"📢 Publier le message");}
 }
 
+const ADMIN_PUSH_DRAFT_KEY = "batbot_admin_push_campaign_draft_v1";
+
+function renderAdminPushUserOptions(selectedId) {
+  const select = document.getElementById("adminPushCampaignUser");
+  if (!select) return;
+
+  const users = adminUsersCache.filter(function(user) {
+    return String(user.role || "USER").toUpperCase() === "USER" &&
+      !Boolean(user.disabled) &&
+      Number.isSafeInteger(Number(user.id)) && Number(user.id) > 0;
+  });
+
+  select.innerHTML = '<option value="">Choisir un membre…</option>' +
+    users.map(function(user) {
+      const id = Number(user.id);
+      const name = user.full_name || user.username || user.name || "Membre";
+      return `<option value="${id}">${escapeHtml(name)} — #${id}</option>`;
+    }).join("");
+
+  if (selectedId && users.some(user => String(user.id) === String(selectedId))) {
+    select.value = String(selectedId);
+  }
+}
+
+function updateAdminPushTargetVisibility() {
+  const target = document.getElementById("adminPushCampaignTarget");
+  const box = document.getElementById("adminPushUserTargetBox");
+  if (target && box) box.style.display = target.value === "user" ? "block" : "none";
+}
+
+function restoreAdminPushDraft() {
+  try {
+    const raw = localStorage.getItem(ADMIN_PUSH_DRAFT_KEY);
+    if (!raw) return;
+    const draft = JSON.parse(raw);
+    if (!draft || typeof draft !== "object" ||
+        !/^[0-9a-f-]{36}$/i.test(String(draft.campaign_id || ""))) return;
+
+    const title = document.getElementById("adminPushCampaignTitle");
+    const body = document.getElementById("adminPushCampaignBody");
+    const target = document.getElementById("adminPushCampaignTarget");
+    if (!title || !body || !target) return;
+
+    title.value = String(draft.title || "");
+    body.value = String(draft.body || "");
+    target.value = ["all", "free", "premium", "user"].includes(draft.target) ? draft.target : "all";
+
+    renderAdminPushUserOptions(draft.user_id);
+    updateAdminPushTargetVisibility();
+    showStatus("adminPushCampaignStatus", "Brouillon de campagne restauré.", "info");
+  } catch (error) {
+    console.error("BATBOT ADMIN PUSH DRAFT:", error.message);
+  }
+}
+
+async function publishAdminPushNotification() {
+  const title = document.getElementById("adminPushCampaignTitle")?.value.trim() || "";
+  const body = document.getElementById("adminPushCampaignBody")?.value.trim() || "";
+  const target = document.getElementById("adminPushCampaignTarget")?.value || "";
+  const userId = target === "user"
+    ? Number(document.getElementById("adminPushCampaignUser")?.value)
+    : null;
+
+  if (!title || !body) {
+    return showStatus("adminPushCampaignStatus", "Ajoutez un titre et un message.", "error");
+  }
+  if (title.length > 120 || body.length > 1000) {
+    return showStatus("adminPushCampaignStatus", "Longueur du titre ou du message dépassée.", "error");
+  }
+  if (!["all", "free", "premium", "user"].includes(target)) {
+    return showStatus("adminPushCampaignStatus", "Cible invalide.", "error");
+  }
+  if (target === "user" && (!Number.isSafeInteger(userId) || userId <= 0)) {
+    return showStatus("adminPushCampaignStatus", "Sélectionnez un membre valide.", "error");
+  }
+
+  let draft;
+  try {
+    const raw = localStorage.getItem(ADMIN_PUSH_DRAFT_KEY);
+    const previous = raw ? JSON.parse(raw) : null;
+    const sameCampaign = previous &&
+      previous.title === title &&
+      previous.body === body &&
+      previous.target === target &&
+      Number(previous.user_id || 0) === Number(userId || 0) &&
+      /^[0-9a-f-]{36}$/i.test(String(previous.campaign_id || ""));
+
+    draft = sameCampaign ? previous : {
+      campaign_id: crypto.randomUUID(),
+      title, body, target, user_id: userId
+    };
+    localStorage.setItem(ADMIN_PUSH_DRAFT_KEY, JSON.stringify(draft));
+  } catch (error) {
+    return showStatus("adminPushCampaignStatus", "Impossible de conserver le brouillon sur cet appareil.", "error");
+  }
+
+  setLoading("adminPublishPushButton", true, "📲 Envoyer la notification push");
+
+  try {
+    const response = await fetch("/api/admin/push-notifications", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "Accept": "application/json"
+      },
+      credentials: "same-origin",
+      body: JSON.stringify({
+        campaign_id: draft.campaign_id,
+        title, body, target, user_id: userId
+      })
+    });
+
+    const data = await readApiResponse(response);
+    if (!response.ok) throw new Error(data.error || "Envoi impossible.");
+
+    localStorage.removeItem(ADMIN_PUSH_DRAFT_KEY);
+    document.getElementById("adminPushCampaignTitle").value = "";
+    document.getElementById("adminPushCampaignBody").value = "";
+
+    showStatus(
+      "adminPushCampaignStatus",
+      (data.message || "Campagne enregistrée.") +
+        " Destinataires : " + Number(data.recipients || 0) + ".",
+      "success"
+    );
+  } catch (error) {
+    showStatus(
+      "adminPushCampaignStatus",
+      friendlyActionError(error, "Impossible de confirmer la campagne. Le brouillon est conservé."),
+      "error"
+    );
+  } finally {
+    setLoading("adminPublishPushButton", false, "📲 Envoyer la notification push");
+  }
+}
+
 async function deleteBatBotMessage(id,button){
   if(button?.disabled)return;
   const confirmed=await showProfessionalConfirm({
@@ -8230,6 +8387,8 @@ async function loadAdmin(){
 
     const users=Array.isArray(data.users)?data.users:[];
     adminUsersCache=users;
+    renderAdminPushUserOptions();
+    restoreAdminPushDraft();
     adminUsersVisibleCount=3;
     document.getElementById("adminStats").textContent=
       "Nombre total de membres inscrits : "+users.length;
@@ -10055,13 +10214,6 @@ document.addEventListener("keydown",function(event){
     freeDailyPredictionsCard.className='card hidden';
     freeDailyPredictionsCard.id='batbotFreeDailyPredictionsCard';
     freeDailyPredictionsCard.innerHTML=
-
-        '<div class="section-kicker">BATBOT PRO</div>'+
-        '<h2 style="margin-top:5px">⚽ PRONOSTICS DU JOUR</h2>'+
-        '<details class="batbot-daily-panel">'+
-        '<summary>⚽ PRONOSTICS GRATUITS</summary>'+
-        '<div id="batbotFreeDailyPredictionsList"><p>Chargement des pronostics…</p></div>'+
-        '</details>'+
         '<section class="batbot-daily-panel batbot-premium-daily-panel" id="batbotPremiumDailyPanel">'+
         '<h3>⭐ PRONOSTICS PREMIUM</h3>'+
         '<div id="batbotPremiumDailyPredictionsList"><p>Chargement des publications Premium…</p></div>'+
@@ -10986,13 +11138,11 @@ function closeSheet(){sheet.classList.remove('open');sheetBackdrop.classList.rem
 
       if(!homeDailyPredictionsStarted){
         homeDailyPredictionsStarted=true;
-        loadFreeDailyPredictions();
         loadPremiumDailyPredictions();
 
         if(freeDailyRefreshTimer)clearInterval(freeDailyRefreshTimer);
         freeDailyRefreshTimer=setInterval(function(){
           if(!document.hidden && !dashboard.classList.contains('hidden')){
-            loadFreeDailyPredictions({silent:true});
             loadPremiumDailyPredictions({silent:true});
           }
         },30000);
@@ -11001,12 +11151,10 @@ function closeSheet(){sheet.classList.remove('open');sheetBackdrop.classList.rem
     observer.observe(dashboard,{attributes:true,attributeFilter:['class']});
     observer.takeRecords();
     if(!dashboard.classList.contains('hidden')){
-      loadFreeDailyPredictions();
       loadPremiumDailyPredictions();
       homeDailyPredictionsStarted=true;
       freeDailyRefreshTimer=setInterval(function(){
         if(!document.hidden && !dashboard.classList.contains('hidden')){
-          loadFreeDailyPredictions({silent:true});
           loadPremiumDailyPredictions({silent:true});
         }
       },30000);

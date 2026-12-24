@@ -18,6 +18,7 @@ def hasReleaseSigning = [
 android {
     namespace 'com.batbot.app'
     compileSdk 35
+    compileSdkExtension 15
 
     defaultConfig {
         applicationId 'com.batbot.app'

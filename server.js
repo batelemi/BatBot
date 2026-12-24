@@ -4,7 +4,7 @@ if (process.env.DATABASE_URL && !process.env.PGSSL) {
 }
 
 const { initializeFirebasePush, sendPushNotification } = require("./algorithms/firebase-push");
-const { initializePersonalPushNotifications, enqueueWelcomeNotification, enqueuePremiumActivationNotification, startPersonalPushScheduler } = require("./algorithms/personal-push-notifications");
+const { initializePersonalPushNotifications, enqueuePersonalNotification, enqueuePersonalNotificationWithClient, enqueueWelcomeNotification, enqueuePremiumActivationNotification, startPersonalPushScheduler } = require("./algorithms/personal-push-notifications");
 const express = require("express");
 const session = require("express-session");
 
@@ -85,6 +85,29 @@ async function initializePushNotifications() {
   await pgQuery(`
     CREATE INDEX IF NOT EXISTS idx_batbot_push_tokens_user
     ON batbot_push_tokens(user_id)
+  `);
+}
+
+async function initializeAdminPushCampaigns() {
+  await pgQuery(`
+    CREATE TABLE IF NOT EXISTS batbot_admin_push_campaigns (
+      campaign_id UUID PRIMARY KEY,
+      title TEXT NOT NULL,
+      body TEXT NOT NULL,
+      target TEXT NOT NULL CHECK (target IN ('all', 'free', 'premium', 'user')),
+      requested_user_id BIGINT,
+      recipient_count INTEGER NOT NULL DEFAULT 0,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )
+  `);
+
+  await pgQuery(`
+    CREATE TABLE IF NOT EXISTS batbot_admin_push_recipients (
+      campaign_id UUID NOT NULL REFERENCES batbot_admin_push_campaigns(campaign_id) ON DELETE CASCADE,
+      user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      PRIMARY KEY (campaign_id, user_id)
+    )
   `);
 }
 
@@ -1877,6 +1900,22 @@ async function resolvePaymentRequest(id, status, adminNote = "") {
 
     await client.query("COMMIT");
 
+    const paymentPushTitle = status === "accepted"
+      ? "Paiement confirmé !"
+      : "Paiement refusé";
+    const paymentPushBody = status === "accepted"
+      ? "Votre paiement a été accepté. Votre demande a bien été traitée."
+      : `Votre paiement a été refusé. Motif : ${note}`;
+
+    void enqueuePersonalNotification(
+      request.user_id,
+      `payment:${request.id}:${status}`,
+      paymentPushTitle,
+      paymentPushBody
+    ).catch(error => {
+      console.error("BATBOT PUSH: notification paiement impossible:", error.message);
+    });
+
     if (status === "accepted" && request.activatedPremiumUntil) {
       void enqueuePremiumActivationNotification(
         request.user_id,
@@ -2202,6 +2241,26 @@ app.patch("/api/admin/affiliate/withdrawals/:id", requireAdmin, async (req, res)
     }
 
     await client.query("COMMIT");
+
+    if (withdrawal.status !== status) {
+      const withdrawalMessages = {
+        verifying: ["Retrait en vérification", "Votre demande de retrait est en cours de vérification."],
+        approved: ["Retrait approuvé", "Votre demande de retrait a été approuvée."],
+        paid: ["Retrait effectué", "Votre retrait a été payé. Merci de votre confiance."],
+        rejected: ["Retrait refusé", `Votre demande de retrait a été refusée. Motif : ${note || "Veuillez contacter le support."}`]
+      };
+      const [pushTitle, pushBody] = withdrawalMessages[status];
+
+      void enqueuePersonalNotification(
+        withdrawal.affiliate_user_id,
+        `affiliate-withdrawal:${withdrawal.id}:${status}`,
+        pushTitle,
+        pushBody
+      ).catch(error => {
+        console.error("BATBOT PUSH: notification retrait impossible:", error.message);
+      });
+    }
+
     res.json({ withdrawal: updated.rows[0] });
   } catch (error) {
     try { await client.query("ROLLBACK"); } catch (_) {}
@@ -2220,6 +2279,174 @@ app.patch("/api/admin/affiliate/withdrawals/:id", requireAdmin, async (req, res)
 
     res.status(409).json({
       error: safeMessages[error.message] || "Impossible de mettre à jour ce retrait. Vérifiez son statut et réessayez."
+    });
+  } finally {
+    client.release();
+  }
+});
+
+app.post("/api/admin/push-notifications", requireAdmin, async (req, res) => {
+  const title = String(req.body.title || "").trim();
+  const body = String(req.body.body || "").trim();
+  const target = String(req.body.target || "");
+  const requestedUserId = Number(req.body.user_id);
+  const campaignId = String(req.body.campaign_id || "").trim().toLowerCase();
+
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(campaignId)) {
+    return res.status(400).json({ error: "Identifiant de campagne invalide." });
+  }
+
+  if (!title || title.length > 120 || !body || body.length > 1000) {
+    return res.status(400).json({
+      error: "Le titre (120 caractères maximum) et le message (1000 caractères maximum) sont obligatoires."
+    });
+  }
+
+  if (!["all", "free", "premium", "user"].includes(target)) {
+    return res.status(400).json({ error: "Cible de notification invalide." });
+  }
+
+  if (target === "user" &&
+      (!Number.isSafeInteger(requestedUserId) || requestedUserId <= 0)) {
+    return res.status(400).json({ error: "Utilisateur cible invalide." });
+  }
+
+  const client = await pool.connect();
+
+  try {
+    await client.query("BEGIN");
+
+    const inserted = await client.query(`
+      INSERT INTO batbot_admin_push_campaigns
+        (campaign_id, title, body, target, requested_user_id)
+      VALUES ($1, $2, $3, $4, $5)
+      ON CONFLICT (campaign_id) DO NOTHING
+      RETURNING campaign_id
+    `, [
+      campaignId,
+      title,
+      body,
+      target,
+      target === "user" ? requestedUserId : null
+    ]);
+
+    if (inserted.rowCount === 0) {
+      const existing = await client.query(`
+        SELECT title, body, target, requested_user_id, recipient_count
+        FROM batbot_admin_push_campaigns
+        WHERE campaign_id = $1
+        FOR UPDATE
+      `, [campaignId]);
+
+      const campaign = existing.rows[0];
+
+      if (!campaign ||
+          campaign.title !== title ||
+          campaign.body !== body ||
+          campaign.target !== target ||
+          Number(campaign.requested_user_id || 0) !== (target === "user" ? requestedUserId : 0)) {
+        await client.query("ROLLBACK");
+        return res.status(409).json({
+          error: "Cet identifiant appartient déjà à une autre campagne. Préparez une nouvelle campagne."
+        });
+      }
+
+      await client.query("COMMIT");
+      return res.json({
+        message: "Cette campagne avait déjà été enregistrée. Aucun doublon n'a été créé.",
+        recipients: Number(campaign.recipient_count),
+        reused: true
+      });
+    }
+
+    let users;
+
+    if (target === "user") {
+      users = await client.query(`
+        SELECT id FROM users
+        WHERE id = $1 AND role = 'USER' AND disabled = false
+        FOR SHARE
+      `, [requestedUserId]);
+    } else if (target === "premium") {
+      users = await client.query(`
+        SELECT id FROM users
+        WHERE role = 'USER' AND disabled = false
+          AND premium_until > NOW()
+        ORDER BY id
+        LIMIT 2001
+      `);
+    } else if (target === "free") {
+      users = await client.query(`
+        SELECT id FROM users
+        WHERE role = 'USER' AND disabled = false
+          AND (premium_until IS NULL OR premium_until <= NOW())
+        ORDER BY id
+        LIMIT 2001
+      `);
+    } else {
+      users = await client.query(`
+        SELECT id FROM users
+        WHERE role = 'USER' AND disabled = false
+        ORDER BY id
+        LIMIT 2001
+      `);
+    }
+
+    if (target === "user" && users.rowCount !== 1) {
+      await client.query("ROLLBACK");
+      return res.status(404).json({
+        error: "Utilisateur cible introuvable ou indisponible."
+      });
+    }
+
+    if (users.rowCount > 2000) {
+      await client.query("ROLLBACK");
+      return res.status(413).json({
+        error: "La campagne dépasse la limite de 2000 destinataires."
+      });
+    }
+
+    for (const user of users.rows) {
+      await client.query(`
+        INSERT INTO batbot_admin_push_recipients (campaign_id, user_id)
+        VALUES ($1, $2)
+        ON CONFLICT DO NOTHING
+      `, [campaignId, user.id]);
+
+      await enqueuePersonalNotificationWithClient(
+        client,
+        user.id,
+        `admin-push:${campaignId}:${user.id}`,
+        title,
+        body
+      );
+    }
+
+    await client.query(`
+      UPDATE batbot_admin_push_campaigns
+      SET recipient_count = $2
+      WHERE campaign_id = $1
+    `, [campaignId, users.rowCount]);
+
+    await client.query("COMMIT");
+
+    setImmediate(() => {
+      const { processPersonalPushOutbox } = require("./algorithms/personal-push-notifications");
+      processPersonalPushOutbox().catch(error => {
+        console.error("BATBOT ADMIN PUSH PROCESS:", error.message);
+      });
+    });
+
+    return res.json({
+      message: "Campagne enregistrée et notifications mises en file d'attente.",
+      recipients: users.rowCount,
+      reused: false
+    });
+  } catch (error) {
+    try { await client.query("ROLLBACK"); } catch (_) {}
+    console.error("BATBOT ADMIN PUSH CAMPAIGN:", error.message);
+    return res.status(500).json({
+      error: "Impossible de préparer la campagne de notifications."
     });
   } finally {
     client.release();
@@ -3763,30 +3990,21 @@ function currentAbidjanDate() {
 
 
 app.get("/api/football/free-daily-predictions", requireUser, async (_req, res) => {
-  try {
-    const publication = await getActiveDailyPicks();
-
-    res.set("Cache-Control", "no-store");
-
-    return res.json({
-      ok: true,
-      title: "PRONOSTICS GRATUITS",
-      date: publication.date,
-      published: publication.published,
-      picks: publication.picks
-    });
-  } catch (error) {
-    console.error("BATBOT : lecture des pronostics collectifs impossible :", error.message);
-    return res.status(500).json({
-      error: "Impossible de charger les pronostics gratuits pour le moment."
-    });
-  }
+  res.set("Cache-Control", "no-store");
+  return res.status(403).json({
+    ok: false,
+    code: "FREE_PUBLICATIONS_PAUSED",
+    error: "Les publications gratuites sont temporairement suspendues."
+  });
 });
 
 app.get("/api/football/premium-daily-publications", requireUser, async (req, res) => {
   try {
     const currentUser = await pgGet(
-      "SELECT premium_until FROM users WHERE id=$1",
+      `SELECT premium_until,
+              TO_CHAR(created_at AT TIME ZONE 'Africa/Abidjan', 'YYYY-MM-DD') AS registration_date
+       FROM users
+       WHERE id=$1`,
       [req.session.userId]
     );
 
@@ -3796,15 +4014,22 @@ app.get("/api/football/premium-daily-publications", requireUser, async (req, res
       new Date(currentUser.premium_until) > new Date()
     );
 
-    if (!premiumActive) {
+    const publication = await getActivePremiumDailyPicks();
+
+    const registrationAccess = !!(
+      currentUser &&
+      currentUser.registration_date &&
+      currentUser.registration_date === String(publication.date).slice(0, 10)
+    );
+
+    if (!premiumActive && !registrationAccess) {
+      res.set("Cache-Control", "no-store");
       return res.status(403).json({
         ok: false,
         code: "PREMIUM_REQUIRED",
         error: "Ces publications quotidiennes sont réservées aux abonnés Premium."
       });
     }
-
-    const publication = await getActivePremiumDailyPicks();
 
     res.set("Cache-Control", "no-store");
 
@@ -5127,6 +5352,7 @@ async function startServer() {
     await initializeUserRoles();
     initializeFirebasePush();
     await initializePushNotifications();
+    await initializeAdminPushCampaigns();
     await initializePersonalPushNotifications(pool);
     startPersonalPushScheduler();
     await initializeBookmakers();
@@ -5140,7 +5366,7 @@ async function startServer() {
     await initializeJekoPayments(pool);
     await initializeFreeDailyPredictions(pool);
     await initializePremiumDailyPublications(pool);
-    startFreeDailyPredictionScheduler();
+    // Publications Free en pause temporaire.
     startPremiumDailyPublicationScheduler();
 
     server = app.listen(PORT, "0.0.0.0", () => {

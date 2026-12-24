@@ -128,11 +128,22 @@ public class MainActivity extends Activity {
     private boolean isInternalUrl(Uri uri) {
         if (uri == null) return false;
 
+        String scheme = uri.getScheme();
         String host = uri.getHost();
-        if (host == null) return false;
 
-        return host.equalsIgnoreCase("batbot.pro")
-            || host.toLowerCase().endsWith(".batbot.pro");
+        if (scheme == null || host == null
+                || !scheme.equalsIgnoreCase("https")) {
+            return false;
+        }
+
+        if (uri.getPort() != -1 && uri.getPort() != 443) {
+            return false;
+        }
+
+        host = host.toLowerCase(java.util.Locale.ROOT);
+
+        return host.equals("batbot.pro")
+                || host.endsWith(".batbot.pro");
     }
 
     private boolean openExternalUrl(String url) {
@@ -247,6 +258,28 @@ public class MainActivity extends Activity {
         return openExternalUrl(url);
     }
 
+
+    private String getNotificationDestination(Intent intent) {
+        if (intent == null || intent.getData() == null) {
+            return null;
+        }
+
+        Uri uri = intent.getData();
+
+        if (!isInternalUrl(uri)) {
+            return null;
+        }
+
+        return uri.toString();
+    }
+
+    private void openNotificationDestination(Intent intent) {
+        String destination = getNotificationDestination(intent);
+
+        if (destination != null && webView != null) {
+            webView.loadUrl(destination);
+        }
+    }
 
     private void requestNotificationPermission() {
         if (Build.VERSION.SDK_INT >= 33) {
@@ -467,10 +500,28 @@ public class MainActivity extends Activity {
         requestNotificationPermission();
 
         if (savedInstanceState == null) {
-            webView.loadUrl("https://www.batbot.pro/");
+            String notificationUrl = getNotificationDestination(getIntent());
+
+            if (notificationUrl != null) {
+                webView.loadUrl(notificationUrl);
+            } else {
+                webView.loadUrl("https://www.batbot.pro/");
+            }
         } else {
             webView.restoreState(savedInstanceState);
+
+            String notificationUrl = getNotificationDestination(getIntent());
+            if (notificationUrl != null) {
+                webView.loadUrl(notificationUrl);
+            }
         }
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        openNotificationDestination(intent);
     }
 
     @Override

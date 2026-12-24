@@ -36,6 +36,21 @@ async function initializePersonalPushNotifications(pool) {
       UNIQUE (outbox_id, push_token_id)
     )
   `);
+  await pool.query(`
+    ALTER TABLE batbot_personal_push_outbox
+    ADD COLUMN IF NOT EXISTS had_tokens BOOLEAN NOT NULL DEFAULT FALSE
+  `);
+
+  await pool.query(`
+    UPDATE batbot_personal_push_outbox o
+    SET had_tokens = TRUE
+    WHERE EXISTS (
+      SELECT 1
+      FROM batbot_personal_push_deliveries d
+      WHERE d.outbox_id = o.id
+    )
+  `);
+
 
   databasePool = pool;
   console.log('BATBOT : notifications personnelles initialisées.');
@@ -67,6 +82,19 @@ async function enqueuePersonalNotification(userId, eventKey, title, body) {
   });
 }
 
+async function enqueuePersonalNotificationWithClient(client, userId, eventKey, title, body) {
+  if (!client || typeof client.query !== 'function') {
+    throw new Error('Connexion PostgreSQL transactionnelle invalide.');
+  }
+
+  await client.query(`
+    INSERT INTO batbot_personal_push_outbox
+      (user_id, event_key, title, body, url)
+    VALUES ($1, $2, $3, $4, $5)
+    ON CONFLICT (event_key) DO NOTHING
+  `, [userId, eventKey, title, body, PUSH_URL]);
+}
+
 async function enqueueWelcomeNotification(userId) {
   if (!databasePool) {
     throw new Error('Notifications personnelles non initialisées.');
@@ -87,8 +115,8 @@ async function enqueueWelcomeNotification(userId) {
     : 'Bienvenue sur BATBOT PRO !';
 
   const body = premiumActive
-    ? 'Félicitations ! Votre accès Premium est actif. Profitez de vos publications Premium et gratuites.'
-    : 'Votre compte est prêt ! Découvrez les pronostics gratuits et les publications Premium de BATBOT PRO.';
+    ? 'Félicitations ! Votre accès Premium est actif. Profitez pleinement de vos publications Premium.'
+    : 'Votre compte est prêt ! Découvrez les publications Premium de BATBOT PRO.';
 
   await enqueuePersonalNotification(
     userId,
@@ -121,7 +149,8 @@ async function enqueueExpirationReminders() {
       (premium_until AT TIME ZONE 'Africa/Abidjan')::date
         - (NOW() AT TIME ZONE 'Africa/Abidjan')::date AS days_left
     FROM users
-    WHERE premium_until IS NOT NULL
+    WHERE COALESCE(disabled, FALSE) = FALSE
+      AND premium_until IS NOT NULL
       AND premium_until > NOW()
       AND (
         (premium_until AT TIME ZONE 'Africa/Abidjan')::date
@@ -174,9 +203,11 @@ async function processPersonalPushOutbox() {
 
     for (const event of events.rows) {
       const tokens = await client.query(`
-        SELECT id
-        FROM batbot_push_tokens
-        WHERE user_id = $1
+        SELECT t.id
+        FROM batbot_push_tokens t
+        JOIN users u ON u.id = t.user_id
+        WHERE t.user_id = $1
+          AND COALESCE(u.disabled, FALSE) = FALSE
       `, [event.user_id]);
 
       if (!tokens.rows.length) continue;
@@ -190,11 +221,19 @@ async function processPersonalPushOutbox() {
         `, [event.id, token.id]);
       }
 
-      const pending = await client.query(`
+      await client.query(`
+        UPDATE batbot_personal_push_outbox
+        SET had_tokens = TRUE
+        WHERE id = $1
+      `, [event.id]);
+
+const pending = await client.query(`
         SELECT d.id, d.push_token_id, t.token
         FROM batbot_personal_push_deliveries d
         JOIN batbot_push_tokens t ON t.id = d.push_token_id
+        JOIN users u ON u.id = t.user_id
         WHERE d.outbox_id = $1
+          AND COALESCE(u.disabled, FALSE) = FALSE
           AND d.sent_at IS NULL
             AND d.attempts < 10
         ORDER BY d.id
@@ -246,17 +285,13 @@ async function processPersonalPushOutbox() {
         UPDATE batbot_personal_push_outbox o
         SET sent_at = NOW()
         WHERE o.id = $1
-          AND EXISTS (
-            SELECT 1
-            FROM batbot_personal_push_deliveries d
-            WHERE d.outbox_id = o.id
-          )
+          AND o.had_tokens = TRUE
           AND NOT EXISTS (
             SELECT 1
             FROM batbot_personal_push_deliveries d
             WHERE d.outbox_id = o.id
               AND d.sent_at IS NULL
-            AND d.attempts < 10
+              AND d.attempts < 10
           )
       `, [event.id]);
     }
@@ -291,6 +326,8 @@ function startPersonalPushScheduler() {
 
 module.exports = {
   initializePersonalPushNotifications,
+  enqueuePersonalNotification,
+  enqueuePersonalNotificationWithClient,
   enqueueWelcomeNotification,
   enqueuePremiumActivationNotification,
   processPersonalPushOutbox,
