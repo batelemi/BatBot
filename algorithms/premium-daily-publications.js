@@ -70,6 +70,61 @@ async function initializePremiumDailyPublications(pool) {
   `);
 
   await pool.query(`
+    CREATE TABLE IF NOT EXISTS batbot_premium_daily_publications (
+      publication_date DATE PRIMARY KEY,
+      prepared_picks JSONB NOT NULL DEFAULT '[]'::jsonb,
+      published_picks JSONB NOT NULL DEFAULT '[]'::jsonb,
+      preparation_status TEXT NOT NULL DEFAULT 'pending'
+        CHECK (preparation_status IN ('pending', 'empty', 'ready', 'published')),
+      prepared_at TIMESTAMPTZ,
+      last_attempt_at TIMESTAMPTZ,
+      next_retry_at TIMESTAMPTZ,
+      preparation_attempts INTEGER NOT NULL DEFAULT 0
+        CHECK (preparation_attempts >= 0),
+      published_at TIMESTAMPTZ,
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )
+  `);
+
+  await pool.query(`
+    CREATE INDEX IF NOT EXISTS idx_batbot_premium_publications_retry
+    ON batbot_premium_daily_publications
+      (preparation_status, next_retry_at)
+  `);
+
+  // Import historique idempotent : une date déjà présente n'est jamais écrasée.
+  await pool.query(`
+    INSERT INTO batbot_premium_daily_publications (
+      publication_date, published_picks, preparation_status,
+      published_at, updated_at
+    )
+    SELECT published_for, COALESCE(published_picks, '[]'::jsonb),
+           'published', updated_at, COALESCE(updated_at, NOW())
+    FROM batbot_premium_daily_state
+    WHERE state_key = $1 AND published_for IS NOT NULL
+    ON CONFLICT (publication_date) DO NOTHING
+  `, [STATE_KEY]);
+
+  await pool.query(`
+    INSERT INTO batbot_premium_daily_publications (
+      publication_date, prepared_picks, preparation_status,
+      prepared_at, last_attempt_at, next_retry_at,
+      preparation_attempts, updated_at
+    )
+    SELECT prepared_for, COALESCE(prepared_picks, '[]'::jsonb),
+      CASE WHEN jsonb_array_length(COALESCE(prepared_picks, '[]'::jsonb)) > 0
+           THEN 'ready' ELSE 'empty' END,
+      updated_at, updated_at,
+      CASE WHEN jsonb_array_length(COALESCE(prepared_picks, '[]'::jsonb)) = 0
+           THEN COALESCE(updated_at, NOW()) + INTERVAL '30 minutes'
+           ELSE NULL END,
+      1, COALESCE(updated_at, NOW())
+    FROM batbot_premium_daily_state
+    WHERE state_key = $1 AND prepared_for IS NOT NULL
+    ON CONFLICT (publication_date) DO NOTHING
+  `, [STATE_KEY]);
+
+  await pool.query(`
     CREATE TABLE IF NOT EXISTS batbot_premium_push_outbox (
       id BIGSERIAL PRIMARY KEY,
       event_key TEXT NOT NULL UNIQUE,
@@ -126,6 +181,7 @@ async function withPremiumLock(callback) {
 
   const client = await databasePool.connect();
   let locked = false;
+  let releaseError = null;
 
   try {
     const result = await client.query(
@@ -136,34 +192,99 @@ async function withPremiumLock(callback) {
     locked = result.rows[0]?.locked === true;
 
     if (!locked) {
-      return { skipped: true, reason: 'Une autre instance traite déjà les publications Premium.' };
+      return {
+        skipped: true,
+        reason: 'Une autre instance traite déjà les publications Premium.'
+      };
     }
 
     return await callback(client);
   } finally {
     if (locked) {
       try {
-        await client.query('SELECT pg_advisory_unlock($1)', [LOCK_ID]);
+        const unlockResult = await client.query(
+          'SELECT pg_advisory_unlock($1) AS unlocked',
+          [LOCK_ID]
+        );
+
+        if (unlockResult.rows[0]?.unlocked !== true) {
+          releaseError = new Error(
+            'Le verrou PostgreSQL Premium n’a pas été confirmé comme libéré.'
+          );
+          console.error('BATBOT :', releaseError.message);
+        }
       } catch (error) {
-        console.error('BATBOT : erreur de libération du verrou Premium :', error.message);
+        releaseError = error;
+        console.error(
+          'BATBOT : erreur de libération du verrou Premium :',
+          error.message
+        );
       }
     }
-    client.release();
+
+    client.release(releaseError || undefined);
   }
 }
 
+
 async function preparePremiumDailyPicks(targetDate) {
   return withPremiumLock(async client => {
+    const existing = await client.query(`
+      SELECT preparation_status, prepared_picks, published_picks,
+             next_retry_at
+      FROM batbot_premium_daily_publications
+      WHERE publication_date = $1::date
+      FOR UPDATE
+    `, [targetDate]);
+
+    if (existing.rows.length) {
+      const row = existing.rows[0];
+
+      if (row.preparation_status === 'published') {
+        return {
+          prepared: true,
+          alreadyPublished: true,
+          date: targetDate,
+          count: (row.published_picks || []).length,
+          picks: row.published_picks || []
+        };
+      }
+
+      if (
+        row.preparation_status === 'ready' &&
+        Array.isArray(row.prepared_picks) &&
+        row.prepared_picks.length > 0
+      ) {
+        return {
+          prepared: true,
+          alreadyPrepared: true,
+          date: targetDate,
+          count: row.prepared_picks.length,
+          picks: row.prepared_picks
+        };
+      }
+
+      if (
+        row.next_retry_at &&
+        new Date(row.next_retry_at).getTime() > Date.now()
+      ) {
+        return {
+          prepared: false,
+          retryDeferred: true,
+          date: targetDate,
+          reason: 'Nouvelle tentative différée.'
+        };
+      }
+    }
+
     const now = new Date();
     const start = targetDate === getAbidjanDate(now)
       ? now
       : getAbidjanMidnight(targetDate);
-    const end = new Date(start.getTime() + 24 * 60 * 60 * 1000);
-    // SportAPI classe son calendrier en CET/CEST.
-    // Récupérer aussi le lendemain pour couvrir toute la journée UTC d'Abidjan.
+    const end = getAbidjanMidnight(getNextDate(targetDate));
     const dates = [targetDate, getNextDate(targetDate)];
-
     const fixturesById = new Map();
+
     const diagnostic = {
       fixturesReceived: 0,
       premiumLeague: 0,
@@ -179,202 +300,316 @@ async function preparePremiumDailyPicks(targetDate) {
       selected: 0
     };
 
-    for (const date of dates) {
-      const response = await fetchDailyFixturesCached(date);
+    let picks = [];
 
-      for (const fixture of response.fixtures || []) {
-        diagnostic.fixturesReceived++;
+    try {
+      for (const date of dates) {
+        const response = await fetchDailyFixturesCached(date);
 
-        if (!isPremiumLeague(fixture)) continue;
-        diagnostic.premiumLeague++;
+        for (const fixture of response.fixtures || []) {
+          diagnostic.fixturesReceived++;
 
-        const kickoff = new Date(fixture?.fixture?.date || '');
+          if (!isPremiumLeague(fixture)) continue;
+          diagnostic.premiumLeague++;
+
+          const kickoff = new Date(fixture?.fixture?.date || '');
+
+          if (
+            !Number.isFinite(kickoff.getTime()) ||
+            kickoff < start ||
+            kickoff >= end
+          ) {
+            diagnostic.rejectedDate++;
+            continue;
+          }
+
+          if (fixture?.fixture?.status?.short !== 'NS') {
+            diagnostic.rejectedStatus++;
+            continue;
+          }
+
+          if (
+            !fixture?.teams?.home?.id ||
+            !fixture?.teams?.away?.id
+          ) {
+            diagnostic.rejectedTeamIds++;
+            continue;
+          }
+
+          fixturesById.set(String(fixture.fixture.id), fixture);
+        }
+      }
+
+      const candidates = [...fixturesById.values()].sort(
+        (a, b) =>
+          new Date(a.fixture.date).getTime() -
+          new Date(b.fixture.date).getTime()
+      );
+
+      diagnostic.candidates = candidates.length;
+      const qualified = [];
+
+      for (let index = 0; index < candidates.length; index += 2) {
+        const batch = candidates.slice(index, index + 2);
+        const analysis = await analyzeSportApiMatches(batch);
 
         if (
-          !Number.isFinite(kickoff.getTime()) ||
-          kickoff < start ||
-          kickoff >= end
+          !analysis ||
+          !Array.isArray(analysis.matches) ||
+          analysis.matches.length !== batch.length
         ) {
-          diagnostic.rejectedDate++;
-          continue;
+          throw new Error(
+            `Réponse d'analyse Premium incomplète pour le lot de ${batch.length} match(s).`
+          );
         }
 
-        if (fixture?.fixture?.status?.short !== 'NS') {
-          diagnostic.rejectedStatus++;
-          continue;
-        }
+        for (const result of analysis.matches) {
+          diagnostic.analyzed++;
+          const model = result.model || {};
 
-        if (!fixture?.teams?.home?.id || !fixture?.teams?.away?.id) {
-          diagnostic.rejectedTeamIds++;
-          continue;
-        }
+          if (result.sufficientData !== true) {
+            diagnostic.insufficientData++;
+            continue;
+          }
 
-        fixturesById.set(String(fixture.fixture.id), fixture);
+          if (result.ready !== true) {
+            diagnostic.notReady++;
+            continue;
+          }
+
+          if (!Array.isArray(model.options)) {
+            diagnostic.missingOptions++;
+            continue;
+          }
+
+          const selected = selectPremiumMarket(model.options);
+
+          if (!selected) {
+            diagnostic.noEligibleMarket++;
+            continue;
+          }
+
+          const fixture = result.fixture;
+          const fixtureId = String(fixture?.fixture?.id || '');
+
+          if (!fixtureId) continue;
+
+          diagnostic.selected++;
+
+          qualified.push({
+            fixtureId,
+            kickoff: fixture.fixture.date,
+            league: {
+              id: fixture.league?.id || null,
+              name: fixture.league?.name || 'Compétition inconnue',
+              emblem: fixture.league?.emblem || null
+            },
+            homeTeam: result.homeTeam,
+            awayTeam: result.awayTeam,
+            market: {
+              code: selected.code,
+              name: selected.name,
+              probability: selected.probability,
+              theoreticalOdds: selected.displayedTheoreticalOdds,
+              risk: selected.risk || null
+            },
+            status: 'pending',
+            score: null
+          });
+        }
       }
-    }
 
-    const candidates = [...fixturesById.values()].sort(
-      (a, b) => new Date(a.fixture.date).getTime() - new Date(b.fixture.date).getTime()
-    );
+      picks = [...new Map(
+        qualified.map(pick => [pick.fixtureId, pick])
+      ).values()].sort(
+        (a, b) => b.market.probability - a.market.probability
+      );
 
-    diagnostic.candidates = candidates.length;
-    const qualified = [];
+    } catch (error) {
+      const errorText = [
+        error?.code || '',
+        error?.status || '',
+        error?.message || '',
+        error?.name || ''
+      ].join(' ').toUpperCase();
 
-    for (let index = 0; index < candidates.length; index += 2) {
-      const batch = candidates.slice(index, index + 2);
-      const analysis = await analyzeSportApiMatches(batch);
+      let retryMinutes = 30;
+      let retryReason = 'temporary_error';
 
       if (
-        !analysis ||
-        !Array.isArray(analysis.matches) ||
-        analysis.matches.length !== batch.length
+        errorText.includes('SPORTAPI_MONTHLY_LIMIT') ||
+        errorText.includes('MONTHLY_LIMIT')
       ) {
-        throw new Error(`Réponse d'analyse Premium incomplète pour le lot de ${batch.length} match(s).`);
+        const nextMonth = new Date();
+        nextMonth.setUTCDate(1);
+        nextMonth.setUTCHours(0, 0, 0, 0);
+        nextMonth.setUTCMonth(nextMonth.getUTCMonth() + 1);
+
+        retryMinutes = Math.max(
+          1,
+          Math.ceil((nextMonth.getTime() - Date.now()) / 60000)
+        );
+        retryReason = 'monthly_quota';
+      } else if (
+        errorText.includes('SPORTAPI_DAILY_LIMIT') ||
+        errorText.includes('DAILY_LIMIT')
+      ) {
+        const nextDay = new Date();
+        nextDay.setUTCHours(24, 0, 0, 0);
+
+        retryMinutes = Math.max(
+          1,
+          Math.ceil((nextDay.getTime() - Date.now()) / 60000)
+        );
+        retryReason = 'daily_quota';
+      } else if (
+        error?.code === 'SPORTAPI_PROVIDER_RATE_LIMIT' ||
+        Number(error?.status) === 429
+      ) {
+        retryMinutes = 30;
+        retryReason = 'provider_rate_limit';
       }
 
-      for (const result of analysis.matches) {
-        diagnostic.analyzed++;
-        const model = result.model || {};
-        const code = model.recommendationCode;
-
-        if (result.sufficientData !== true) {
-          diagnostic.insufficientData++;
-          continue;
-        }
-
-        if (result.ready !== true) {
-          diagnostic.notReady++;
-          continue;
-        }
-
-        if (!Array.isArray(model.options)) {
-          diagnostic.missingOptions++;
-          continue;
-        }
-
-        const selected = selectPremiumMarket(model.options);
-
-        if (!selected) {
-          diagnostic.noEligibleMarket++;
-          continue;
-        }
-
-        diagnostic.selected++;
-
-        const probability = selected.probability;
-        const theoreticalOdds = selected.displayedTheoreticalOdds;
-
-        const fixture = result.fixture;
-        const fixtureId = String(fixture?.fixture?.id || '');
-        if (!fixtureId) continue;
-
-        qualified.push({
-          fixtureId,
-          kickoff: fixture.fixture.date,
-          league: {
-            id: fixture.league?.id || null,
-            name: fixture.league?.name || 'Compétition inconnue',
-            emblem: fixture.league?.emblem || null
-          },
-          homeTeam: result.homeTeam,
-          awayTeam: result.awayTeam,
-          market: {
-            code: selected.code,
-            name: selected.name,
-            probability,
-            theoreticalOdds,
-            risk: selected.risk || null
-          },
-          status: 'pending',
-          score: null
-        });
-      }
-    }
-
-    const picks = [...new Map(qualified.map(pick => [pick.fixtureId, pick])).values()]
-      .sort((a, b) => b.market.probability - a.market.probability);
-
-    console.log(
-      `BATBOT PREMIUM DIAGNOSTIC ${targetDate} : ` +
-      JSON.stringify({ ...diagnostic, finalPublications: picks.length })
-    );
-
-    const saved = await client.query(`
-      UPDATE batbot_premium_daily_state
-      SET prepared_for = $2::date,
-          prepared_picks = $3::jsonb,
-          updated_at = NOW()
-      WHERE state_key = $1
-        AND (
-          prepared_for IS DISTINCT FROM $2::date
-          OR COALESCE(jsonb_array_length(prepared_picks), 0) = 0
+      await client.query(`
+        INSERT INTO batbot_premium_daily_publications (
+          publication_date,
+          prepared_picks,
+          preparation_status,
+          last_attempt_at,
+          next_retry_at,
+          preparation_attempts,
+          updated_at
         )
-        AND published_for IS DISTINCT FROM $2::date
-      RETURNING prepared_for
-    `, [STATE_KEY, targetDate, JSON.stringify(picks)]);
+        VALUES (
+          $1::date,
+          '[]'::jsonb,
+          'pending',
+          NOW(),
+          NOW() + ($2::text || ' minutes')::interval,
+          1,
+          NOW()
+        )
+        ON CONFLICT (publication_date) DO UPDATE SET
+          prepared_picks = '[]'::jsonb,
+          preparation_status = 'pending',
+          last_attempt_at = NOW(),
+          next_retry_at =
+            NOW() + ($2::text || ' minutes')::interval,
+          preparation_attempts =
+            batbot_premium_daily_publications.preparation_attempts + 1,
+          updated_at = NOW()
+        WHERE batbot_premium_daily_publications.preparation_status
+          IN ('pending', 'empty')
+      `, [targetDate, retryMinutes]);
 
-    if (!saved.rows.length) {
-      const existing = await client.query(`
-        SELECT
-          CASE
-            WHEN prepared_for = $2::date THEN prepared_picks
-            WHEN published_for = $2::date THEN published_picks
-          END AS picks,
-          (published_for = $2::date) AS already_published
-        FROM batbot_premium_daily_state
-        WHERE state_key = $1
-          AND (prepared_for = $2::date OR published_for = $2::date)
-      `, [STATE_KEY, targetDate]);
-
-      if (!existing.rows.length) {
-        throw new Error(`Impossible de confirmer la préparation Premium du ${targetDate}.`);
-      }
+      console.error(
+        `BATBOT PREMIUM PREPARATION DIFFÉRÉE ${targetDate} :`,
+        JSON.stringify({
+          reason: retryReason,
+          retryMinutes,
+          errorCode: error?.code || null,
+          errorMessage: error?.message || 'Erreur inconnue'
+        })
+      );
 
       return {
-        prepared: true,
-        alreadyPrepared: true,
-        alreadyPublished: existing.rows[0].already_published === true,
+        prepared: false,
+        retryDeferred: true,
         date: targetDate,
-        count: (existing.rows[0].picks || []).length,
-        picks: existing.rows[0].picks || []
+        reason: retryReason,
+        retryMinutes
       };
     }
 
-    console.log(`BATBOT : ${picks.length} publication(s) Premium préparée(s) pour le ${targetDate}.`);
+    const retryMinutes = picks.length ? null : 30;
 
-    return { prepared: true, alreadyPrepared: false, date: targetDate, count: picks.length, picks };
+    await client.query(`
+      INSERT INTO batbot_premium_daily_publications (
+        publication_date,
+        prepared_picks,
+        preparation_status,
+        prepared_at,
+        last_attempt_at,
+        next_retry_at,
+        preparation_attempts,
+        updated_at
+      )
+      VALUES (
+        $1::date,
+        $2::jsonb,
+        CASE WHEN jsonb_array_length($2::jsonb) > 0
+             THEN 'ready' ELSE 'empty' END,
+        NOW(),
+        NOW(),
+        CASE WHEN $3::integer IS NULL THEN NULL
+             ELSE NOW() + ($3::text || ' minutes')::interval
+        END,
+        1,
+        NOW()
+      )
+      ON CONFLICT (publication_date) DO UPDATE SET
+        prepared_picks = EXCLUDED.prepared_picks,
+        preparation_status = EXCLUDED.preparation_status,
+        prepared_at = NOW(),
+        last_attempt_at = NOW(),
+        next_retry_at = EXCLUDED.next_retry_at,
+        preparation_attempts =
+          batbot_premium_daily_publications.preparation_attempts + 1,
+        updated_at = NOW()
+      WHERE batbot_premium_daily_publications.preparation_status
+        IN ('pending', 'empty')
+        AND (
+          batbot_premium_daily_publications.next_retry_at IS NULL
+          OR batbot_premium_daily_publications.next_retry_at <= NOW()
+        )
+    `, [targetDate, JSON.stringify(picks), retryMinutes]);
+
+    console.log(
+      `BATBOT PREMIUM DIAGNOSTIC ${targetDate} : ` +
+      JSON.stringify({
+        ...diagnostic,
+        finalPublications: picks.length
+      })
+    );
+
+    return {
+      prepared: true,
+      alreadyPrepared: false,
+      date: targetDate,
+      count: picks.length,
+      picks
+    };
   });
 }
-
 async function publishPremiumDailyPicks(targetDate) {
   return withPremiumLock(async client => {
-    const active = await client.query(`
-      SELECT published_for, published_picks
-      FROM batbot_premium_daily_state
-      WHERE state_key = $1 AND published_for = $2::date
-    `, [STATE_KEY, targetDate]);
+    const existing = await client.query(`
+      SELECT published_picks
+      FROM batbot_premium_daily_publications
+      WHERE publication_date = $1::date
+        AND preparation_status = 'published'
+    `, [targetDate]);
 
-    if (active.rows.length) {
+    if (existing.rows.length) {
       return {
-        published: true,
-        alreadyPublished: true,
-        date: active.rows[0].published_for,
-        picks: active.rows[0].published_picks
+        published: true, alreadyPublished: true,
+        date: targetDate, picks: existing.rows[0].published_picks
       };
     }
 
     const prepared = await client.query(`
       SELECT prepared_picks
-      FROM batbot_premium_daily_state
-      WHERE state_key = $1 AND prepared_for = $2::date
-    `, [STATE_KEY, targetDate]);
+      FROM batbot_premium_daily_publications
+      WHERE publication_date = $1::date
+        AND preparation_status = 'ready'
+      FOR UPDATE
+    `, [targetDate]);
 
     if (!prepared.rows.length) {
       return { published: false, reason: 'Aucune préparation Premium disponible.' };
     }
 
     const originalPicks = prepared.rows[0].prepared_picks;
-
     if (!Array.isArray(originalPicks)) {
       throw new Error(`Préparation Premium invalide pour le ${targetDate}.`);
     }
@@ -383,42 +618,52 @@ async function publishPremiumDailyPicks(targetDate) {
       isPremiumLeague({ league: { id: pick?.league?.id } })
     );
 
-    if (picks.length === 0) {
+    if (!picks.length) {
+      await client.query(`
+        UPDATE batbot_premium_daily_publications
+        SET preparation_status = 'empty',
+            prepared_picks = '[]'::jsonb,
+            next_retry_at = NOW() + INTERVAL '30 minutes',
+            updated_at = NOW()
+        WHERE publication_date = $1::date
+          AND preparation_status <> 'published'
+      `, [targetDate]);
+
       return {
-        published: false,
-        empty: true,
-        date: targetDate,
-        picks: [],
-        reason: 'Aucun pronostic issu d’une compétition Premium autorisée.'
+        published: false, empty: true, date: targetDate,
+        picks: [], reason: 'Aucun pronostic Premium admissible.'
       };
     }
 
     const result = await client.query(`
-      UPDATE batbot_premium_daily_state
-      SET published_for = prepared_for,
-          published_picks = $3::jsonb,
-          prepared_for = NULL,
+      UPDATE batbot_premium_daily_publications
+      SET published_picks = $2::jsonb,
+          preparation_status = 'published',
+          published_at = NOW(),
           prepared_picks = '[]'::jsonb,
+          next_retry_at = NULL,
           updated_at = NOW()
-      WHERE state_key = $1
-        AND prepared_for = $2::date
-        AND published_for IS DISTINCT FROM $2::date
-      RETURNING published_for, published_picks
-    `, [STATE_KEY, targetDate, JSON.stringify(picks)]);
+      WHERE publication_date = $1::date
+        AND preparation_status = 'ready'
+      RETURNING published_picks
+    `, [targetDate, JSON.stringify(picks)]);
 
     if (!result.rows.length) {
-      return { published: false, reason: 'Publication Premium déjà traitée ou préparation absente.' };
+      return { published: false, reason: 'Publication déjà traitée.' };
     }
 
-    console.log(`BATBOT : publication Premium du ${targetDate} effectuée (${picks.length} match(s)).`);
+    console.log(
+      `BATBOT : publication Premium du ${targetDate} effectuée (${picks.length} match(s)).`
+    );
 
     return {
-      published: true,
-      date: result.rows[0].published_for,
+      published: true, date: targetDate,
       picks: result.rows[0].published_picks
     };
   });
 }
+
+
 
 async function getActivePremiumDailyPicks() {
   if (!databasePool) {
@@ -426,40 +671,49 @@ async function getActivePremiumDailyPicks() {
   }
 
   const today = getAbidjanDate();
-  const result = await databasePool.query(`
-    SELECT published_for, published_picks, updated_at
-    FROM batbot_premium_daily_state
-    WHERE state_key = $1 AND published_for = $2::date
-  `, [STATE_KEY, today]);
+  const lastDate = getNextDate(getNextDate(getNextDate(
+    getNextDate(getNextDate(getNextDate(getNextDate(today)))
+  ))));
 
-  if (!result.rows.length) {
-    return { date: today, published: false, picks: [] };
+  const result = await databasePool.query(`
+    SELECT publication_date, published_picks, published_at
+    FROM batbot_premium_daily_publications
+    WHERE publication_date BETWEEN $1::date AND $2::date
+      AND preparation_status = 'published'
+      AND jsonb_typeof(published_picks) = 'array'
+      AND jsonb_array_length(published_picks) > 0
+    ORDER BY publication_date ASC
+  `, [today, lastDate]);
+
+  for (const row of result.rows) {
+    const picks = Array.isArray(row.published_picks)
+      ? row.published_picks.filter(pick => {
+          const probability = Number(pick?.market?.probability);
+
+          if (!Number.isFinite(probability) ||
+              probability <= 0 || probability > 100) {
+            return false;
+          }
+
+          const odds = 100 / probability;
+          return odds >= MIN_THEORETICAL_ODDS &&
+                 odds <= MAX_THEORETICAL_ODDS;
+        })
+      : [];
+
+    if (picks.length === 0) {
+      continue;
+    }
+
+    return {
+      date: String(row.publication_date).slice(0, 10),
+      published: true,
+      picks,
+      updatedAt: row.published_at
+    };
   }
 
-  const storedPicks = result.rows[0].published_picks;
-  const picks = Array.isArray(storedPicks)
-    ? storedPicks.filter(pick => {
-        const probability = Number(pick?.market?.probability);
-
-        if (!Number.isFinite(probability) || probability <= 0 || probability > 100) {
-          return false;
-        }
-
-        const theoreticalOdds = 100 / probability;
-
-        return (
-          theoreticalOdds >= MIN_THEORETICAL_ODDS &&
-          theoreticalOdds <= MAX_THEORETICAL_ODDS
-        );
-      })
-    : [];
-
-  return {
-    date: today,
-    published: true,
-    picks,
-    updatedAt: result.rows[0].updated_at
-  };
+  return { date: today, published: false, picks: [] };
 }
 
 function readPremiumStatValue(value) {
@@ -558,123 +812,171 @@ function evaluatePremiumStatisticalPick(code, details) {
   return direction === 'OVER' ? actual > line : actual < line;
 }
 
+
 async function updatePremiumDailyPickResults() {
   return withPremiumLock(async client => {
-    const today = getAbidjanDate();
-    const state = await client.query(`
-      SELECT published_picks
-      FROM batbot_premium_daily_state
-      WHERE state_key = $1 AND published_for = $2::date
-    `, [STATE_KEY, today]);
+    const publications = await client.query(`
+      SELECT
+        TO_CHAR(publication_date, 'YYYY-MM-DD') AS publication_date,
+        published_picks
+      FROM batbot_premium_daily_publications
+      WHERE preparation_status = 'published'
+        AND jsonb_array_length(published_picks) > 0
+      ORDER BY publication_date ASC
+    `);
 
-    if (!state.rows.length) {
-      return { updated: false, reason: 'Aucune publication Premium active.' };
+    const pendingPublications = publications.rows
+      .map(row => ({
+        date: row.publication_date,
+        picks: Array.isArray(row.published_picks)
+          ? row.published_picks
+          : []
+      }))
+      .filter(row => row.picks.some(pick => pick.status === 'pending'));
+
+    if (!pendingPublications.length) {
+      return {
+        updated: false,
+        settledCount: 0,
+        reason: 'Aucun pronostic Premium en attente de résultat.'
+      };
     }
 
-    const picks = state.rows[0].published_picks || [];
-    const pending = picks.filter(pick => pick.status === 'pending');
-
-    if (!pending.length) {
-      return { updated: false, reason: 'Tous les matchs Premium sont déjà réglés.' };
-    }
-
-    const dates = [...new Set(
-      pending.map(pick => String(pick.kickoff || '').slice(0, 10))
-        .filter(date => /^\d{4}-\d{2}-\d{2}$/.test(date))
-    )];
-
-    const fixturesById = new Map();
-
-    for (const date of dates) {
-      const response = await fetchDailyFixturesCached(date);
-      for (const fixture of response.fixtures || []) {
-        fixturesById.set(String(fixture.fixture.id), fixture);
-      }
-    }
-
+    const updatedPublications = [];
     let settledCount = 0;
 
-    const updatedPicks = await Promise.all(picks.map(async pick => {
-      if (pick.status !== 'pending') return pick;
+    for (const publication of pendingPublications) {
+      const picks = publication.picks;
+      const pending = picks.filter(pick => pick.status === 'pending');
 
-      const fixture = fixturesById.get(String(pick.fixtureId));
-      if (!fixture) return pick;
+      const dates = [...new Set(
+        pending
+          .map(pick => String(pick.kickoff || '').slice(0, 10))
+          .filter(date => /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(date))
+      )];
 
-      const status = fixture.fixture?.status?.short;
-      const home = fixture.goals?.home;
-      const away = fixture.goals?.away;
+      const fixturesById = new Map();
 
-      if (status !== 'FT' || home == null || away == null) return pick;
+      for (const date of dates) {
+        const response = await fetchDailyFixturesCached(date);
 
-      let correct = evaluateDailyPick(pick.market?.code, home, away);
-
-      if (correct === null) {
-        try {
-          const details = await getCachedSportApiFixtureDetails(pick.fixtureId);
-          correct = evaluatePremiumStatisticalPick(pick.market?.code, details);
-        } catch (error) {
-          console.error(
-            '[PREMIUM DAILY] Impossible de lire les statistiques du match:',
-            pick.fixtureId,
-            error.message
-          );
-          return pick;
+        for (const fixture of response.fixtures || []) {
+          if (fixture?.fixture?.id != null) {
+            fixturesById.set(String(fixture.fixture.id), fixture);
+          }
         }
       }
 
-      if (correct === null) return pick;
+      let publicationSettledCount = 0;
 
-      settledCount++;
+      const updatedPicks = await Promise.all(picks.map(async pick => {
+        if (pick.status !== 'pending') return pick;
 
-      return {
-        ...pick,
-        status: correct ? 'validated' : 'not_validated',
-        statusLabel: correct ? 'VALIDÉ' : 'NON VALIDÉ',
-        score: { home: Number(home), away: Number(away) },
-        settledAt: new Date().toISOString()
-      };
-    }));
+        const fixture = fixturesById.get(String(pick.fixtureId));
+        if (!fixture) return pick;
 
-    if (settledCount > 0) {
-      await client.query('BEGIN');
-      try {
-        for (const pick of updatedPicks) {
-          if (pick.status !== 'validated') continue;
+        const status = fixture.fixture?.status?.short;
+        const home = fixture.goals?.home;
+        const away = fixture.goals?.away;
 
-          const previous = picks.find(oldPick =>
-            String(oldPick.fixtureId) === String(pick.fixtureId) &&
-            String(oldPick.market?.code || '') === String(pick.market?.code || '')
-          );
-
-          if (!previous || previous.status !== 'pending') continue;
-
-          const eventKey = [
-            today,
-            String(pick.fixtureId),
-            String(pick.market?.code || '')
-          ].join(':');
-
-          const title = 'Pronostic Premium validé !';
-          const body = `${pick.homeTeam?.name || 'Équipe domicile'} - ${pick.awayTeam?.name || 'Équipe extérieure'} : pronostic ${pick.market?.name || pick.market?.code || 'Premium'} validé.`;
-
-          await client.query(`
-            INSERT INTO batbot_premium_push_outbox
-              (event_key, title, body, url)
-            VALUES ($1, $2, $3, $4)
-            ON CONFLICT (event_key) DO NOTHING
-          `, [
-            eventKey,
-            title,
-            body,
-            'https://www.batbot.pro/'
-          ]);
+        if (status !== 'FT' || home == null || away == null) {
+          return pick;
         }
 
-        await client.query(`
-          UPDATE batbot_premium_daily_state
-          SET published_picks = $2::jsonb, updated_at = NOW()
-          WHERE state_key = $1
-        `, [STATE_KEY, JSON.stringify(updatedPicks)]);
+        let correct = evaluateDailyPick(pick.market?.code, home, away);
+
+        if (correct === null) {
+          try {
+            const details = await getCachedSportApiFixtureDetails(pick.fixtureId);
+            correct = evaluatePremiumStatisticalPick(pick.market?.code, details);
+          } catch (error) {
+            console.error(
+              '[PREMIUM DAILY] Impossible de lire les statistiques du match:',
+              pick.fixtureId,
+              error.message
+            );
+            return pick;
+          }
+        }
+
+        if (correct === null) return pick;
+
+        publicationSettledCount++;
+
+        return {
+          ...pick,
+          status: correct ? 'validated' : 'not_validated',
+          statusLabel: correct ? 'VALIDÉ' : 'NON VALIDÉ',
+          score: {
+            home: Number(home),
+            away: Number(away)
+          },
+          settledAt: new Date().toISOString()
+        };
+      }));
+
+      if (publicationSettledCount > 0) {
+        updatedPublications.push({
+          date: publication.date,
+          oldPicks: picks,
+          newPicks: updatedPicks
+        });
+
+        settledCount += publicationSettledCount;
+      }
+    }
+
+    if (updatedPublications.length > 0) {
+      await client.query('BEGIN');
+
+      try {
+        for (const publication of updatedPublications) {
+          for (const pick of publication.newPicks) {
+            if (pick.status !== 'validated') continue;
+
+            const previous = publication.oldPicks.find(oldPick =>
+              String(oldPick.fixtureId) === String(pick.fixtureId) &&
+              String(oldPick.market?.code || '') === String(pick.market?.code || '')
+            );
+
+            if (!previous || previous.status !== 'pending') continue;
+
+            const eventKey = [
+              publication.date,
+              String(pick.fixtureId),
+              String(pick.market?.code || '')
+            ].join(':');
+
+            const title = 'Pronostic Premium validé !';
+            const body =
+              `${pick.homeTeam?.name || 'Équipe domicile'} - ` +
+              `${pick.awayTeam?.name || 'Équipe extérieure'} : ` +
+              `pronostic ${pick.market?.name || pick.market?.code || 'Premium'} validé.`;
+
+            await client.query(`
+              INSERT INTO batbot_premium_push_outbox
+                (event_key, title, body, url)
+              VALUES ($1, $2, $3, $4)
+              ON CONFLICT (event_key) DO NOTHING
+            `, [
+              eventKey,
+              title,
+              body,
+              'https://www.batbot.pro/'
+            ]);
+          }
+
+          await client.query(`
+            UPDATE batbot_premium_daily_publications
+            SET published_picks = $2::jsonb,
+                updated_at = NOW()
+            WHERE publication_date = $1::date
+              AND preparation_status = 'published'
+          `, [
+            publication.date,
+            JSON.stringify(publication.newPicks)
+          ]);
+        }
 
         await client.query('COMMIT');
       } catch (error) {
@@ -683,7 +985,11 @@ async function updatePremiumDailyPickResults() {
       }
     }
 
-    return { updated: settledCount > 0, settledCount, picks: updatedPicks };
+    return {
+      updated: settledCount > 0,
+      settledCount,
+      publicationsUpdated: updatedPublications.length
+    };
   });
 }
 
@@ -827,91 +1133,131 @@ function millisecondsUntilAbidjanTime(hour, minute) {
   return target.getTime() - now.getTime();
 }
 
+
 function startPremiumDailyPublicationScheduler() {
   if (!databasePool) {
     throw new Error('Initialisez le service Premium avant son programmateur.');
   }
 
   let stopped = false;
-  let preparationTimer = null;
-  let publicationTimer = null;
+  let cycleTimer = null;
   let resultsTimer = null;
+  let cycleRunning = false;
 
-  function schedulePreparation(delay = millisecondsUntilAbidjanTime(23, 30), targetDate = null) {
-    if (stopped) return;
+  async function runPublicationCycle() {
+    if (stopped || cycleRunning) return;
 
-    preparationTimer = setTimeout(async () => {
+    cycleRunning = true;
+
+    try {
       const today = getAbidjanDate();
-      const date = targetDate && targetDate >= today ? targetDate : getNextDate(today);
+      const dates = [today];
 
-      try {
-        const result = await preparePremiumDailyPicks(date);
-        if (result.skipped || result.prepared !== true) {
-          schedulePreparation(RETRY_INTERVAL_MS, date);
-          return;
-        }
-        schedulePreparation();
-      } catch (error) {
-        console.error('BATBOT : préparation quotidienne Premium impossible :', error.message);
-        schedulePreparation(RETRY_INTERVAL_MS, date);
+      for (let offset = 0; offset < 7; offset++) {
+        dates.push(getNextDate(dates[dates.length - 1]));
       }
-    }, delay);
 
-    preparationTimer.unref();
-  }
+      for (const date of dates) {
+        if (stopped) break;
 
-  function schedulePublication(delay = millisecondsUntilAbidjanTime(0, 0), targetDate = null) {
-    if (stopped) return;
-
-    publicationTimer = setTimeout(async () => {
-      const date = targetDate || getAbidjanDate();
-
-      try {
-        let result = await publishPremiumDailyPicks(date);
-        let preparationAttempted = false;
-
-        if (!result.published && !result.empty) {
-          preparationAttempted = true;
+        try {
           const preparation = await preparePremiumDailyPicks(date);
 
-          if (!preparation.skipped && preparation.prepared) {
-            result = await publishPremiumDailyPicks(date);
-          }
-        }
-
-        if (result.empty) {
-          console.log(`BATBOT : aucune publication Premium admissible pour ${date}. Nouvelle tentative dans 5 minutes.`);
-
-          if (!preparationAttempted) {
-            const preparation = await preparePremiumDailyPicks(date);
-
-            if (!preparation.skipped && preparation.prepared === true && preparation.count > 0) {
-              result = await publishPremiumDailyPicks(date);
-            }
+          if (preparation.skipped) {
+            console.log(
+              `BATBOT PREMIUM : traitement différé pour ${date} (verrou occupé).`
+            );
+            continue;
           }
 
-          if (result.published === true) {
-            schedulePublication();
-            return;
+          if (preparation.alreadyPublished) {
+            continue;
           }
 
-          schedulePublication(RETRY_INTERVAL_MS, date);
-          return;
-        }
+          if (preparation.prepared !== true || preparation.count === 0) {
+            continue;
+          }
 
-        if (result.skipped || result.published !== true) {
-          schedulePublication(RETRY_INTERVAL_MS, date);
-          return;
-        }
+          const publication = await publishPremiumDailyPicks(date);
 
-        schedulePublication();
-      } catch (error) {
-        console.error('BATBOT : publication quotidienne Premium impossible :', error.message);
-        schedulePublication(RETRY_INTERVAL_MS, date);
+          if (publication.published && !publication.alreadyPublished) {
+            console.log(
+              `BATBOT PREMIUM : publication automatique du ${date} réussie (${publication.picks.length} match(s)).`
+            );
+          }
+        } catch (error) {
+          console.error(
+            `BATBOT : traitement Premium impossible pour ${date} :`,
+            error.message
+          );
+        }
       }
-    }, delay);
+      const assignment = await databasePool.query(`
+        WITH candidates AS (
+          SELECT
+            u.id AS user_id,
+            MIN(p.publication_date) AS first_date
+          FROM users u
+          JOIN batbot_premium_daily_publications p
+            ON p.publication_date >= u.premium_free_access_date
+           AND p.publication_date >=
+               (NOW() AT TIME ZONE 'Africa/Abidjan')::date
+          WHERE u.premium_free_access_date IS NOT NULL
+            AND p.preparation_status = 'published'
+            AND EXISTS (
+              SELECT 1
+              FROM jsonb_array_elements(
+                CASE
+                  WHEN jsonb_typeof(p.published_picks) = 'array'
+                  THEN p.published_picks
+                  ELSE '[]'::jsonb
+                END
+              ) AS expanded(item)
+              WHERE CASE
+                WHEN item->'market'->>'probability'
+                     ~ '^[0-9]+([.][0-9]+)?$'
+                THEN CASE
+                  WHEN (item->'market'->>'probability')::numeric
+                       BETWEEN 0.000001 AND 100
+                  THEN
+                    100 / (item->'market'->>'probability')::numeric
+                    BETWEEN 1.50 AND 3.00
+                  ELSE FALSE
+                END
+                ELSE FALSE
+              END
+            )
+          GROUP BY u.id
+        )
+        UPDATE users u
+        SET premium_free_access_publication_date = c.first_date
+        FROM candidates c
+        WHERE u.id = c.user_id
+          AND (
+            u.premium_free_access_publication_date IS NULL
+            OR c.first_date < u.premium_free_access_publication_date
+          )
+      `);
 
-    publicationTimer.unref();
+      if (assignment.rowCount > 0) {
+        console.log(
+          `BATBOT PREMIUM : ${assignment.rowCount} accès gratuit(s) attribué(s) ou avancé(s).`
+        );
+      }
+
+    } catch (error) {
+      console.error(
+        'BATBOT : cycle de préparation Premium impossible :',
+        error.message
+      );
+    } finally {
+      cycleRunning = false;
+
+      if (!stopped) {
+        cycleTimer = setTimeout(runPublicationCycle, RETRY_INTERVAL_MS);
+        cycleTimer.unref();
+      }
+    }
   }
 
   function scheduleResultsUpdate() {
@@ -921,32 +1267,39 @@ function startPremiumDailyPublicationScheduler() {
       try {
         const result = await updatePremiumDailyPickResults();
         await processPremiumPushOutbox();
+
         if (result.settledCount > 0) {
-          console.log(`BATBOT : ${result.settledCount} résultat(s) Premium actualisé(s).`);
+          console.log(
+            `BATBOT : ${result.settledCount} résultat(s) Premium actualisé(s) sur ${result.publicationsUpdated} publication(s).`
+          );
         }
       } catch (error) {
-        console.error('BATBOT : actualisation des scores Premium impossible :', error.message);
+        console.error(
+          'BATBOT : actualisation des scores Premium impossible :',
+          error.message
+        );
       } finally {
         scheduleResultsUpdate();
       }
-    }, 5 * 60 * 1000);
+    }, RETRY_INTERVAL_MS);
 
     resultsTimer.unref();
   }
 
-  schedulePreparation();
-  schedulePublication(0, getAbidjanDate());
+  runPublicationCycle();
   scheduleResultsUpdate();
 
-  console.log('BATBOT : programmateur des publications Premium actif.');
+  console.log(
+    'BATBOT : programmateur Premium multi-dates actif (J à J+7).'
+  );
 
   return function stopScheduler() {
     stopped = true;
-    clearTimeout(preparationTimer);
-    clearTimeout(publicationTimer);
+    clearTimeout(cycleTimer);
     clearTimeout(resultsTimer);
   };
 }
+
 
 module.exports = {
   initializePremiumDailyPublications,
