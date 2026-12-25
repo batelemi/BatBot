@@ -19,20 +19,31 @@ const {
 
   const selected = selectPremiumMarket(options);
 
-  assert.equal(selected.code, 'B');
-  assert.equal(selected.theoreticalOdds, 1.6);
-  assert.equal(selected.displayedTheoreticalOdds, 1.6);
+  assert.equal(selected.code, 'D');
+  assert.ok(Math.abs(selected.theoreticalOdds - (100 / 70)) < 0.000001);
+  assert.equal(selected.displayedTheoreticalOdds, 1.43);
 }
 
-// TEST 2 : aucune sélection si les cotes sont hors limites.
+// TEST 2 : les cotes théoriques ne sont plus filtrées.
 {
   const options = [
     { code: 'LOW', probability: 70 },
     { code: 'HIGH', probability: 30 }
   ];
 
-  assert.equal(selectPremiumMarket(options), null);
+  const selected = selectPremiumMarket(options);
+
+  assert.equal(selected.code, 'LOW');
+  assert.ok(selected.theoreticalOdds < 1.50);
+  assert.equal(selected.displayedTheoreticalOdds, 1.43);
   assert.equal(selectPremiumMarket(null), null);
+
+  const highOdds = selectPremiumMarket([
+    { code: 'HIGH_ODDS', probability: 30 }
+  ]);
+
+  assert.equal(highOdds.code, 'HIGH_ODDS');
+  assert.ok(highOdds.theoreticalOdds > 3.00);
 }
 
 // TEST 3 : rejet des probabilités invalides.
@@ -105,7 +116,7 @@ const {
 }
 
 console.log('TEST PREMIUM : sélection des marchés : OK');
-console.log('TEST PREMIUM : limites des cotes : OK');
+console.log('TEST PREMIUM : absence de filtre sur les cotes : OK');
 console.log('TEST PREMIUM : probabilités invalides : OK');
 console.log('TEST PREMIUM : buts première période : OK');
 console.log('TEST PREMIUM : événements du match : OK');

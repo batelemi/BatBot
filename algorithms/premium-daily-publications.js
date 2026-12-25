@@ -1,7 +1,6 @@
 'use strict';
 
 const { sendPushNotificationDetailed } = require('./firebase-push');
-const { isPremiumLeague } = require('./daily-publication-policy');
 
 const {
   getAbidjanDate,
@@ -32,12 +31,6 @@ function selectPremiumMarket(options) {
       }
 
       const theoreticalOdds = 100 / probability;
-      if (
-        theoreticalOdds < MIN_THEORETICAL_ODDS ||
-        theoreticalOdds > MAX_THEORETICAL_ODDS
-      ) {
-        return null;
-      }
 
       return {
         ...option,
@@ -309,7 +302,6 @@ async function preparePremiumDailyPicks(targetDate) {
         for (const fixture of response.fixtures || []) {
           diagnostic.fixturesReceived++;
 
-          if (!isPremiumLeague(fixture)) continue;
           diagnostic.premiumLeague++;
 
           const kickoff = new Date(fixture?.fixture?.date || '');
@@ -614,9 +606,7 @@ async function publishPremiumDailyPicks(targetDate) {
       throw new Error(`Préparation Premium invalide pour le ${targetDate}.`);
     }
 
-    const picks = originalPicks.filter(pick =>
-      isPremiumLeague({ league: { id: pick?.league?.id } })
-    );
+    const picks = originalPicks;
 
     if (!picks.length) {
       await client.query(`
@@ -671,14 +661,16 @@ async function getActivePremiumDailyPicks() {
   }
 
   const today = getAbidjanDate();
-  const lastDate = getNextDate(getNextDate(getNextDate(
-    getNextDate(getNextDate(getNextDate(getNextDate(today)))
-  ))));
+  let lastDate = today;
+
+  for (let i = 0; i < 7; i++) {
+    lastDate = getNextDate(lastDate);
+  }
 
   const result = await databasePool.query(`
-SELECT TO_CHAR(publication_date, 'YYYY-MM-DD') AS publication_date,
-       published_picks,
-       published_at
+    SELECT
+      published_picks,
+      published_at
     FROM batbot_premium_daily_publications
     WHERE publication_date BETWEEN $1::date AND $2::date
       AND preparation_status = 'published'
@@ -687,35 +679,79 @@ SELECT TO_CHAR(publication_date, 'YYYY-MM-DD') AS publication_date,
     ORDER BY publication_date ASC
   `, [today, lastDate]);
 
+  const picksByDate = new Map();
+  const publicationDates = new Map();
+  const now = Date.now();
+
   for (const row of result.rows) {
     const picks = Array.isArray(row.published_picks)
-      ? row.published_picks.filter(pick => {
-          const probability = Number(pick?.market?.probability);
-
-          if (!Number.isFinite(probability) ||
-              probability <= 0 || probability > 100) {
-            return false;
-          }
-
-          const odds = 100 / probability;
-          return odds >= MIN_THEORETICAL_ODDS &&
-                 odds <= MAX_THEORETICAL_ODDS;
-        })
+      ? row.published_picks
       : [];
 
-    if (picks.length === 0) {
-      continue;
+    for (const pick of picks) {
+      const probability = Number(pick?.market?.probability);
+      const kickoff = new Date(pick?.kickoff || '');
+      const fixtureId = String(pick?.fixtureId || '');
+
+      if (
+        !Number.isFinite(probability) ||
+        probability <= 0 ||
+        probability > 100 ||
+        !Number.isFinite(kickoff.getTime()) ||
+        kickoff.getTime() < now ||
+        !fixtureId
+      ) {
+        continue;
+      }
+
+      const matchDate = getAbidjanDate(kickoff);
+
+      if (matchDate < today || matchDate > lastDate) {
+        continue;
+      }
+
+      if (!picksByDate.has(matchDate)) {
+        picksByDate.set(matchDate, new Map());
+      }
+
+      picksByDate.get(matchDate).set(fixtureId, pick);
+
+      const previous = publicationDates.get(matchDate);
+
+      if (
+        !previous ||
+        new Date(row.published_at).getTime() >
+          new Date(previous).getTime()
+      ) {
+        publicationDates.set(matchDate, row.published_at);
+      }
     }
+  }
+
+  const availableDates = [...picksByDate.keys()].sort();
+
+  if (availableDates.length > 0) {
+    const selectedDate = availableDates[0];
+
+    const picks = [...picksByDate.get(selectedDate).values()]
+      .sort((a, b) =>
+        new Date(a.kickoff).getTime() -
+        new Date(b.kickoff).getTime()
+      );
 
     return {
-      date: String(row.publication_date).slice(0, 10),
+      date: selectedDate,
       published: true,
       picks,
-      updatedAt: row.published_at
+      updatedAt: publicationDates.get(selectedDate)
     };
   }
 
-  return { date: today, published: false, picks: [] };
+  return {
+    date: today,
+    published: false,
+    picks: []
+  };
 }
 
 function readPremiumStatValue(value) {
