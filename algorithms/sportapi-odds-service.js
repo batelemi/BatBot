@@ -334,7 +334,17 @@ async function fetchTeamHistory(teamId, apiKey) {
     signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS)
   });
   const payload = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(`SportAPI.ai équipe ${teamId}: HTTP ${response.status}.`);
+  if (!response.ok) {
+    const error = new Error(
+      `SportAPI.ai équipe ${teamId}: HTTP ${response.status}.`
+    );
+    error.status = response.status;
+    error.code = response.status === 429
+      ? 'SPORTAPI_PROVIDER_RATE_LIMIT'
+      : 'SPORTAPI_HTTP_ERROR';
+    error.retryable = response.status === 429 || response.status >= 500;
+    throw error;
+  }
   const matches = extractHistoryMatches(payload);
   if (!matches) throw new Error(`Réponse historique SportAPI.ai inattendue pour l'équipe ${teamId}.`);
   return matches;

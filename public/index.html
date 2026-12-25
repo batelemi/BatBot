@@ -10907,12 +10907,46 @@ async function loadPremiumDailyPredictions(options={}) {
 
     const picks = Array.isArray(data.picks) ? data.picks : [];
 
+    if (data.pending) {
+      target.innerHTML =
+        '<div class="batbot-aff-empty" style="padding:22px;text-align:center;line-height:1.7">' +
+        '<div style="font-size:32px;margin-bottom:10px">🎁</div>' +
+        '<strong style="display:block;color:#f5d98b;margin-bottom:8px">VOTRE ACCÈS DÉCOUVERTE EST EN ATTENTE</strong>' +
+        '<span>Votre journée gratuite commencera automatiquement dès la première publication Premium disponible.</span>' +
+        '</div>';
+      return;
+    }
+
     if (!data.published || !picks.length) {
       target.innerHTML = '<div class="batbot-aff-empty">Aucune publication Premium disponible pour cette journée.</div>';
       return;
     }
 
-    target.innerHTML = picks.map((pick, index) => {
+    const publicationDate = String(data.date || '').slice(0, 10);
+    const dateParts = publicationDate.split('-').map(Number);
+    const publicationDateLabel =
+      dateParts.length === 3 &&
+      dateParts.every(Number.isInteger) &&
+      dateParts[0] >= 2000 &&
+      dateParts[1] >= 1 && dateParts[1] <= 12 &&
+      dateParts[2] >= 1 && dateParts[2] <= 31
+        ? new Date(dateParts[0], dateParts[1] - 1, dateParts[2])
+            .toLocaleDateString('fr-FR', {
+              weekday: 'long',
+              day: '2-digit',
+              month: 'long',
+              year: 'numeric'
+            })
+        : 'Date non disponible';
+
+    const publicationDateBanner =
+      '<div class="batbot-premium-publication-date" style="margin:12px;padding:13px 16px;border:1px solid rgba(245,217,139,.4);border-radius:12px;background:linear-gradient(145deg,#17243b,#081526);text-align:center;color:#f5d98b">' +
+      '<span style="display:block;font-size:10px;font-weight:900;letter-spacing:1px;margin-bottom:5px">PUBLICATION PREMIUM</span>' +
+      '<strong style="display:block;font-size:15px;text-transform:uppercase">' +
+      escapeHtml(publicationDateLabel) +
+      '</strong></div>';
+
+    target.innerHTML = publicationDateBanner + picks.map((pick, index) => {
       const validated = pick.status === 'validated';
       const failed = pick.status === 'not_validated';
       const statusLabel = validated ? '✓ PRONOSTIC VALIDÉ AVEC SUCCÈS' : failed ? '✕ PRONOSTIC NON VALIDÉ' : '… PRONOSTIC EN ATTENTE';

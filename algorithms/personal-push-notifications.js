@@ -141,6 +141,67 @@ async function enqueuePremiumActivationNotification(userId, premiumUntil) {
   );
 }
 
+async function enqueueExpiredPremiumFreeAccessNotifications() {
+  if (!databasePool) return { enqueued: 0 };
+
+  const result = await databasePool.query(`
+    WITH eligible AS MATERIALIZED (
+      SELECT id, premium_free_access_publication_date
+      FROM users
+      WHERE premium_free_access_date IS NOT NULL
+        AND premium_free_access_publication_date IS NOT NULL
+        AND premium_free_access_publication_date <
+            (NOW() AT TIME ZONE 'Africa/Abidjan')::date
+        AND premium_free_access_expired_enqueued_at IS NULL
+        AND COALESCE(disabled, FALSE) = FALSE
+        AND (
+          premium_until IS NULL
+          OR premium_until <= NOW()
+        )
+      ORDER BY id
+      LIMIT 500
+      FOR UPDATE SKIP LOCKED
+    ),
+    queued AS (
+      INSERT INTO batbot_personal_push_outbox
+        (user_id, event_key, title, body, url)
+      SELECT
+        id,
+        'premium-free-access-expired:' || id || ':' ||
+          TO_CHAR(premium_free_access_publication_date, 'YYYY-MM-DD'),
+        'Votre accès Premium gratuit est terminé',
+        'Votre journée d’accès gratuit aux pronostics Premium est terminée. Abonnez-vous à BATBOT PRO Premium pour continuer à profiter des publications.',
+        $1
+      FROM eligible
+      ON CONFLICT (event_key) DO NOTHING
+      RETURNING user_id
+    ),
+    marked AS (
+      UPDATE users u
+      SET premium_free_access_expired_enqueued_at = NOW()
+      FROM eligible e
+      WHERE u.id = e.id
+      RETURNING u.id
+    )
+    SELECT
+      (SELECT COUNT(*)::int FROM marked) AS marked_count,
+      (SELECT COUNT(*)::int FROM queued) AS enqueued_count
+  `, [PUSH_URL]);
+
+  const counts = result.rows[0] || {};
+
+  if (Number(counts.enqueued_count) > 0) {
+    console.log(
+      `[PERSONAL PUSH] ${counts.enqueued_count} notification(s) d'expiration d'accès Premium gratuit mise(s) en file.`
+    );
+  }
+
+  return {
+    enqueued: Number(counts.enqueued_count) || 0,
+    marked: Number(counts.marked_count) || 0
+  };
+}
+
 async function enqueueExpirationReminders() {
   if (!databasePool) return;
 
@@ -194,7 +255,7 @@ async function processPersonalPushOutbox() {
     if (!locked) return;
 
     const events = await client.query(`
-      SELECT id, user_id, title, body, url
+      SELECT id, user_id, event_key, title, body, url
       FROM batbot_personal_push_outbox
       WHERE sent_at IS NULL
       ORDER BY id
@@ -202,6 +263,22 @@ async function processPersonalPushOutbox() {
     `);
 
     for (const event of events.rows) {
+      if (String(event.event_key || '').startsWith('premium-free-access-expired:')) {
+        const subscription = await client.query(
+          'SELECT premium_until > NOW() AS premium_active FROM users WHERE id = $1',
+          [event.user_id]
+        );
+
+        if (subscription.rows[0]?.premium_active === true) {
+          await client.query(
+            'UPDATE batbot_personal_push_outbox SET sent_at = NOW() WHERE id = $1 AND sent_at IS NULL',
+            [event.id]
+          );
+          console.log('[PERSONAL PUSH] Ancienne notification d’expiration ignorée : Premium renouvelé, utilisateur', event.user_id);
+          continue;
+        }
+      }
+
       const tokens = await client.query(`
         SELECT t.id
         FROM batbot_push_tokens t
@@ -312,6 +389,7 @@ function startPersonalPushScheduler() {
 
   scheduler = setInterval(async () => {
     try {
+      await enqueueExpiredPremiumFreeAccessNotifications();
       await enqueueExpirationReminders();
       await processPersonalPushOutbox();
     } catch (error) {

@@ -506,16 +506,18 @@ app.post("/api/register", async (req, res) => {
 
     const result = await client.query(
       `INSERT INTO users(
-         username, phone, password_hash, security_question, security_answer_hash
+         username, phone, password_hash, security_question,
+         security_answer_hash, premium_free_access_date
        )
-       VALUES($1, $2, $3, $4, $5)
+       VALUES($1, $2, $3, $4, $5, $6::date)
        RETURNING id`,
       [
         username,
         "",
         bcrypt.hashSync(password, 12),
         securityQuestion,
-        bcrypt.hashSync(securityAnswer, 12)
+        bcrypt.hashSync(securityAnswer, 12),
+        currentAbidjanDate()
       ]
     );
 
@@ -4002,7 +4004,8 @@ app.get("/api/football/premium-daily-publications", requireUser, async (req, res
   try {
     const currentUser = await pgGet(
       `SELECT premium_until,
-              TO_CHAR(created_at AT TIME ZONE 'Africa/Abidjan', 'YYYY-MM-DD') AS registration_date
+              TO_CHAR(premium_free_access_date, 'YYYY-MM-DD') AS premium_free_access_date,
+              TO_CHAR(premium_free_access_publication_date, 'YYYY-MM-DD') AS premium_free_access_publication_date
        FROM users
        WHERE id=$1`,
       [req.session.userId]
@@ -4015,23 +4018,37 @@ app.get("/api/football/premium-daily-publications", requireUser, async (req, res
     );
 
     const publication = await getActivePremiumDailyPicks();
+    const assignedDate = currentUser?.premium_free_access_publication_date || null;
+    const today = currentAbidjanDate();
 
     const registrationAccess = !!(
-      currentUser &&
-      currentUser.registration_date &&
-      currentUser.registration_date === String(publication.date).slice(0, 10)
+      assignedDate &&
+      assignedDate === String(publication.date).slice(0, 10)
     );
 
+    res.set("Cache-Control", "no-store");
+
     if (!premiumActive && !registrationAccess) {
-      res.set("Cache-Control", "no-store");
+      if (
+        currentUser?.premium_free_access_date &&
+        (!assignedDate || assignedDate > today)
+      ) {
+        return res.json({
+          ok: true,
+          title: "PRONOSTICS PREMIUM",
+          date: null,
+          published: false,
+          pending: true,
+          picks: []
+        });
+      }
+
       return res.status(403).json({
         ok: false,
         code: "PREMIUM_REQUIRED",
-        error: "Ces publications quotidiennes sont réservées aux abonnés Premium."
+        error: "Votre journée d’accès gratuit est terminée. Abonnez-vous à BATBOT PRO Premium pour continuer."
       });
     }
-
-    res.set("Cache-Control", "no-store");
 
     return res.json({
       ok: true,
@@ -5350,6 +5367,22 @@ async function startServer() {
     await initializeAdminLoginAttempts();
     await initializeUserProfile();
     await initializeUserRoles();
+
+    // Colonnes d'accès Premium gratuit pour les nouveaux inscrits.
+    // Exécution avant le démarrage du serveur HTTP.
+    await pool.query(`
+      ALTER TABLE users
+        ADD COLUMN IF NOT EXISTS premium_free_access_date DATE
+    `);
+    await pool.query(`
+      ALTER TABLE users
+        ADD COLUMN IF NOT EXISTS premium_free_access_publication_date DATE
+    `);
+    await pool.query(`
+      ALTER TABLE users
+        ADD COLUMN IF NOT EXISTS premium_free_access_expired_enqueued_at TIMESTAMPTZ
+    `);
+
     initializeFirebasePush();
     await initializePushNotifications();
     await initializeAdminPushCampaigns();
