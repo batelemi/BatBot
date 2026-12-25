@@ -676,7 +676,9 @@ async function getActivePremiumDailyPicks() {
   ))));
 
   const result = await databasePool.query(`
-    SELECT publication_date, published_picks, published_at
+SELECT TO_CHAR(publication_date, 'YYYY-MM-DD') AS publication_date,
+       published_picks,
+       published_at
     FROM batbot_premium_daily_publications
     WHERE publication_date BETWEEN $1::date AND $2::date
       AND preparation_status = 'published'
