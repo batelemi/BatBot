@@ -3124,6 +3124,7 @@ PSG vs Marseille"></textarea>
 
 </main>
 
+<script src="/js/football-translations.js"></script>
 <script>
 "use strict";
 
@@ -6869,6 +6870,19 @@ function translateFootballTeamName(value){
     const translatedBase=translateFootballCountry(baseCountry);
     if(translatedBase!==baseCountry){
       return translatedBase+" U"+youthMatch[2];
+    }
+  }
+
+  const footballTranslations = window.BATBOT_FOOTBALL_TRANSLATIONS;
+
+  if (
+    footballTranslations &&
+    typeof footballTranslations.translateTeamName === "function"
+  ) {
+    const translatedName = footballTranslations.translateTeamName(text);
+
+    if (translatedName !== text) {
+      return translatedName;
     }
   }
 
