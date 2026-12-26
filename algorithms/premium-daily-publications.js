@@ -714,7 +714,6 @@ async function getActivePremiumDailyPicks() {
         probability <= 0 ||
         probability > 100 ||
         !Number.isFinite(kickoff.getTime()) ||
-        kickoff.getTime() < now ||
         !fixtureId
       ) {
         continue;
