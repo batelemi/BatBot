@@ -9508,6 +9508,12 @@ async function refreshCurrentUserSilently(){
     const wasPremium=Boolean(previousUser.is_subscribed||previousUser.subscribed||previousUser.subscription_active);
     const isPremium=Boolean(d.user.is_subscribed||d.user.subscribed||d.user.subscription_active);
     window.batBotCurrentUser=d.user;
+    const freePanel=document.getElementById("batbotFreeDailyPanel");
+    if(freePanel){
+      const premiumUntil=d.user.premium_until?new Date(d.user.premium_until).getTime():0;
+      const premiumActive=Number.isFinite(premiumUntil)&&premiumUntil>Date.now()&&!Boolean(d.user.disabled);
+      freePanel.hidden=premiumActive;
+    }
     updateProfileStatuses(d.user);
     if(!wasPremium&&isPremium){
       loadPremiumDailyPredictions({silent:true});
@@ -11080,7 +11086,21 @@ document.getElementById('headerNotificationsButton')?.addEventListener('click',f
     document.body.appendChild(sheet);
 
 
+    function isBatBotPremiumActive(){
+      const user=window.batBotCurrentUser||{};
+      const premiumUntil=user.premium_until?new Date(user.premium_until).getTime():0;
+      return Number.isFinite(premiumUntil)&&premiumUntil>Date.now()&&!Boolean(user.disabled);
+    }
+
+    function syncDailyPredictionsVisibility(){
+      const freePanel=document.getElementById('batbotFreeDailyPanel');
+      const premiumActive=isBatBotPremiumActive();
+      if(freePanel)freePanel.hidden=premiumActive;
+      return premiumActive;
+    }
+
     async function loadFreeDailyPredictions(options={}){
+      if(syncDailyPredictionsVisibility())return;
       const target=document.getElementById('batbotFreeDailyPredictionsList');
       if(!target||freeDailyLoading)return;
 
@@ -11479,6 +11499,7 @@ function closeSheet(){sheet.classList.remove('open');sheetBackdrop.classList.rem
     if(dailyMatchesCard)dailyMatchesCard.classList.add("hidden");
     if(freeDailyPredictionsCard){
       freeDailyPredictionsCard.classList.remove('hidden');
+      syncDailyPredictionsVisibility();
       if(dailyMatchesCard)dailyMatchesCard.insertAdjacentElement('afterend',freeDailyPredictionsCard);
     }
     let homeDailyPredictionsStarted=false;
@@ -11498,12 +11519,14 @@ function closeSheet(){sheet.classList.remove('open');sheetBackdrop.classList.rem
 
       if(!homeDailyPredictionsStarted){
         homeDailyPredictionsStarted=true;
+        syncDailyPredictionsVisibility();
         loadFreeDailyPredictions();
         loadPremiumDailyPredictions();
 
         if(freeDailyRefreshTimer)clearInterval(freeDailyRefreshTimer);
         freeDailyRefreshTimer=setInterval(function(){
           if(!document.hidden && !dashboard.classList.contains('hidden')){
+            syncDailyPredictionsVisibility();
             loadFreeDailyPredictions({silent:true});
             loadPremiumDailyPredictions({silent:true});
           }
@@ -11513,11 +11536,13 @@ function closeSheet(){sheet.classList.remove('open');sheetBackdrop.classList.rem
     observer.observe(dashboard,{attributes:true,attributeFilter:['class']});
     observer.takeRecords();
     if(!dashboard.classList.contains('hidden')){
+      syncDailyPredictionsVisibility();
       loadFreeDailyPredictions();
       loadPremiumDailyPredictions();
       homeDailyPredictionsStarted=true;
       freeDailyRefreshTimer=setInterval(function(){
         if(!document.hidden && !dashboard.classList.contains('hidden')){
+          syncDailyPredictionsVisibility();
           loadFreeDailyPredictions({silent:true});
           loadPremiumDailyPredictions({silent:true});
         }
