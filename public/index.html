@@ -10532,6 +10532,10 @@ document.addEventListener("keydown",function(event){
     freeDailyPredictionsCard.className='card hidden';
     freeDailyPredictionsCard.id='batbotFreeDailyPredictionsCard';
     freeDailyPredictionsCard.innerHTML=
+        '<section class="batbot-daily-panel batbot-free-daily-panel" id="batbotFreeDailyPanel">'+
+        '<h3>🟢 PRONOSTICS FREE</h3>'+
+        '<div id="batbotFreeDailyPredictionsList"><p>Chargement des pronostics gratuits…</p></div>'+
+        '</section>'+
         '<section class="batbot-daily-panel batbot-premium-daily-panel" id="batbotPremiumDailyPanel">'+
         '<h3>⭐ PRONOSTICS PREMIUM</h3>'+
         '<div id="batbotPremiumDailyPredictionsList"><p>Chargement des publications Premium…</p></div>'+
@@ -11494,11 +11498,13 @@ function closeSheet(){sheet.classList.remove('open');sheetBackdrop.classList.rem
 
       if(!homeDailyPredictionsStarted){
         homeDailyPredictionsStarted=true;
+        loadFreeDailyPredictions();
         loadPremiumDailyPredictions();
 
         if(freeDailyRefreshTimer)clearInterval(freeDailyRefreshTimer);
         freeDailyRefreshTimer=setInterval(function(){
           if(!document.hidden && !dashboard.classList.contains('hidden')){
+            loadFreeDailyPredictions({silent:true});
             loadPremiumDailyPredictions({silent:true});
           }
         },30000);
@@ -11507,10 +11513,12 @@ function closeSheet(){sheet.classList.remove('open');sheetBackdrop.classList.rem
     observer.observe(dashboard,{attributes:true,attributeFilter:['class']});
     observer.takeRecords();
     if(!dashboard.classList.contains('hidden')){
+      loadFreeDailyPredictions();
       loadPremiumDailyPredictions();
       homeDailyPredictionsStarted=true;
       freeDailyRefreshTimer=setInterval(function(){
         if(!document.hidden && !dashboard.classList.contains('hidden')){
+          loadFreeDailyPredictions({silent:true});
           loadPremiumDailyPredictions({silent:true});
         }
       },30000);

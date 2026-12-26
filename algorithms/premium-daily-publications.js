@@ -1329,58 +1329,6 @@ function startPremiumDailyPublicationScheduler() {
           );
         }
       }
-      const assignment = await databasePool.query(`
-        WITH candidates AS (
-          SELECT
-            u.id AS user_id,
-            MIN(p.publication_date) AS first_date
-          FROM users u
-          JOIN batbot_premium_daily_publications p
-            ON p.publication_date >= u.premium_free_access_date
-           AND p.publication_date >=
-               (NOW() AT TIME ZONE 'Africa/Abidjan')::date
-          WHERE u.premium_free_access_date IS NOT NULL
-            AND p.preparation_status = 'published'
-            AND EXISTS (
-              SELECT 1
-              FROM jsonb_array_elements(
-                CASE
-                  WHEN jsonb_typeof(p.published_picks) = 'array'
-                  THEN p.published_picks
-                  ELSE '[]'::jsonb
-                END
-              ) AS expanded(item)
-              WHERE CASE
-                WHEN item->'market'->>'probability'
-                     ~ '^[0-9]+([.][0-9]+)?$'
-                THEN CASE
-                  WHEN (item->'market'->>'probability')::numeric
-                       BETWEEN 0.000001 AND 100
-                  THEN
-                    100 / (item->'market'->>'probability')::numeric
-                    BETWEEN 1.50 AND 3.00
-                  ELSE FALSE
-                END
-                ELSE FALSE
-              END
-            )
-          GROUP BY u.id
-        )
-        UPDATE users u
-        SET premium_free_access_publication_date = c.first_date
-        FROM candidates c
-        WHERE u.id = c.user_id
-          AND (
-            u.premium_free_access_publication_date IS NULL
-            OR c.first_date < u.premium_free_access_publication_date
-          )
-      `);
-
-      if (assignment.rowCount > 0) {
-        console.log(
-          `BATBOT PREMIUM : ${assignment.rowCount} accès gratuit(s) attribué(s) ou avancé(s).`
-        );
-      }
 
     } catch (error) {
       console.error(

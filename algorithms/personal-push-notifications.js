@@ -483,7 +483,7 @@ function startPersonalPushScheduler() {
 
   scheduler = setInterval(async () => {
     try {
-      await enqueueExpiredPremiumFreeAccessNotifications();
+
       await enqueueExpirationReminders();
       await processPersonalPushOutbox();
     } catch (error) {

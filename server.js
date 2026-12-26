@@ -519,17 +519,16 @@ app.post("/api/register", async (req, res) => {
     const result = await client.query(
       `INSERT INTO users(
          username, phone, password_hash, security_question,
-         security_answer_hash, premium_free_access_date
+         security_answer_hash
        )
-       VALUES($1, $2, $3, $4, $5, $6::date)
+       VALUES($1, $2, $3, $4, $5)
        RETURNING id`,
       [
         username,
         "",
         bcrypt.hashSync(password, 12),
         securityQuestion,
-        bcrypt.hashSync(securityAnswer, 12),
-        currentAbidjanDate()
+        bcrypt.hashSync(securityAnswer, 12)
       ]
     );
 
@@ -4017,22 +4016,29 @@ function currentAbidjanDate() {
 
 
 app.get("/api/football/free-daily-predictions", requireUser, async (_req, res) => {
-  res.set("Cache-Control", "no-store");
-  return res.status(403).json({
-    ok: false,
-    code: "FREE_PUBLICATIONS_PAUSED",
-    error: "Les publications gratuites sont temporairement suspendues."
-  });
+  try {
+    res.set("Cache-Control", "no-store");
+    const publication = await getActiveDailyPicks();
+    return res.json({
+      ok: true,
+      title: "PRONOSTICS FREE",
+      date: publication.date,
+      published: publication.published,
+      picks: publication.picks
+    });
+  } catch (error) {
+    console.error("BATBOT : lecture des publications Free impossible :", error.message);
+    return res.status(500).json({
+      ok: false,
+      error: "Impossible de charger les pronostics gratuits pour le moment."
+    });
+  }
 });
 
 app.get("/api/football/premium-daily-publications", requireUser, async (req, res) => {
   try {
     const currentUser = await pgGet(
-      `SELECT premium_until,
-              TO_CHAR(premium_free_access_date, 'YYYY-MM-DD') AS premium_free_access_date,
-              TO_CHAR(premium_free_access_publication_date, 'YYYY-MM-DD') AS premium_free_access_publication_date
-       FROM users
-       WHERE id=$1`,
+      `SELECT premium_until FROM users WHERE id=$1`,
       [req.session.userId]
     );
 
@@ -4042,38 +4048,17 @@ app.get("/api/football/premium-daily-publications", requireUser, async (req, res
       new Date(currentUser.premium_until) > new Date()
     );
 
-    const publication = await getActivePremiumDailyPicks();
-    const assignedDate = currentUser?.premium_free_access_publication_date || null;
-    const today = currentAbidjanDate();
-
-    const registrationAccess = !!(
-      assignedDate &&
-      assignedDate === String(publication.date).slice(0, 10)
-    );
-
     res.set("Cache-Control", "no-store");
 
-    if (!premiumActive && !registrationAccess) {
-      if (
-        currentUser?.premium_free_access_date &&
-        (!assignedDate || assignedDate > today)
-      ) {
-        return res.json({
-          ok: true,
-          title: "PRONOSTICS PREMIUM",
-          date: null,
-          published: false,
-          pending: true,
-          picks: []
-        });
-      }
-
+    if (!premiumActive) {
       return res.status(403).json({
         ok: false,
         code: "PREMIUM_REQUIRED",
-        error: "Votre journée d’accès gratuit est terminée. Abonnez-vous à BATBOT PRO Premium pour continuer."
+        error: "Un abonnement Premium actif est nécessaire pour accéder à ces publications."
       });
     }
+
+    const publication = await getActivePremiumDailyPicks();
 
     return res.json({
       ok: true,
@@ -5423,6 +5408,7 @@ async function startServer() {
     await initializeAdminUserAccount();
     await initializeJekoPayments(pool);
     await initializeFreeDailyPredictions(pool);
+    startFreeDailyPredictionScheduler();
     await initializePremiumDailyPublications(pool);
     // Publications Free en pause temporaire.
     startPremiumDailyPublicationScheduler();
