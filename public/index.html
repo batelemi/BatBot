@@ -5318,27 +5318,67 @@ function renderBatBotTeamFlag(value,teamName,countryCode,teamId,teamMetadata){
     meta.is_national,meta.isNational,meta.national_team,
     meta.nationalTeam,meta.is_national_team
   ].find(value=>typeof value==="boolean");
-  const nationalType=String(meta.team_type||meta.teamType||meta.type||"").toLowerCase().trim();
+
+  const nationalType=String(meta.team_type||meta.teamType||meta.type||"")
+    .toLowerCase().trim();
+
   const explicitNational=nationalFlagValue!==undefined
     ?nationalFlagValue
     :["national","national_team","national team","national-team"].includes(nationalType);
 
-  const code=String(
-    meta.country_code||meta.countryCode||meta.country_iso||
-    meta.countryIso||meta.geo||countryCode||""
-  ).trim().toUpperCase();
-  const validCode=/^[A-Z]{2}$/.test(code) && code!=="UK" ? code : "";
+  const rawCode=String(
+    meta.geo||meta.country_code||meta.countryCode||meta.country_iso||
+    meta.countryIso||countryCode||meta.country||""
+  ).trim().toUpperCase().replace(/_/g,"-");
 
-  const nationalClass=explicitNational
-    ?" batbot-crest-national-flag"+(validCode?" batbot-crest-country-"+validCode.toLowerCase():"")
-    :" batbot-crest-club";
+  const countryNames={
+    "IVORY COAST":"ci","COTE D IVOIRE":"ci","CÔTE D'IVOIRE":"ci",
+    "SPAIN":"es","ESPAGNE":"es",
+    "FRANCE":"fr",
+    "GERMANY":"de","ALLEMAGNE":"de",
+    "ITALY":"it","ITALIE":"it",
+    "ENGLAND":"gb-eng","ANGLETERRE":"gb-eng",
+    "SCOTLAND":"gb-sct","ÉCOSSE":"gb-sct","ECOSSE":"gb-sct",
+    "WALES":"gb-wls","PAYS DE GALLES":"gb-wls",
+    "NORTHERN IRELAND":"gb-nir",
+    "NETHERLANDS":"nl","PAYS-BAS":"nl","HOLLAND":"nl",
+    "BELGIUM":"be","BELGIQUE":"be",
+    "NORWAY":"no","NORVÈGE":"no","NORVEGE":"no",
+    "TURKEY":"tr","TÜRKIYE":"tr","TURQUIE":"tr",
+    "UKRAINE":"ua",
+    "PORTUGAL":"pt",
+    "SAUDI ARABIA":"sa","ARABIE SAOUDITE":"sa",
+    "BRAZIL":"br","BRÉSIL":"br","BRESIL":"br",
+    "ARGENTINA":"ar","ARGENTINE":"ar",
+    "SENEGAL":"sn",
+    "MOROCCO":"ma","MAROC":"ma",
+    "GHANA":"gh",
+    "NIGERIA":"ng",
+    "CAMEROON":"cm","CAMEROUN":"cm"
+  };
 
-  const clubKey=batBotNormalizeLogoName(name);
+  let flagCode="";
+
+  if(/^[A-Z]{2}$/.test(rawCode)){
+    flagCode=rawCode==="UK"?"GB":rawCode;
+  }else if(/^GB-(ENG|SCT|WLS|NIR)$/.test(rawCode)){
+    flagCode=rawCode;
+  }else if(/^[A-Z]{2}-[A-Z0-9]+$/.test(rawCode)){
+    flagCode=rawCode.slice(0,2);
+  }else{
+    flagCode=countryNames[rawCode]||"";
+  }
+
+  flagCode=flagCode.toLowerCase();
+
+  const localClub=explicitNational?"":batBotLocalTeamLogoUrl(name);
+
   const clubAliases={
     "arsenal":"arsenal","arsenal fc":"arsenal",
     "chelsea":"chelsea","chelsea fc":"chelsea",
     "manchester city":"manchester-city","man city":"manchester-city",
-    "manchester united":"manchester-united","man utd":"manchester-united","man united":"manchester-united",
+    "manchester united":"manchester-united","man utd":"manchester-united",
+    "man united":"manchester-united",
     "juventus":"juventus","juve":"juventus",
     "real madrid":"real-madrid",
     "barcelona":"barcelona","fc barcelona":"barcelona","barca":"barcelona",
@@ -5356,49 +5396,75 @@ function renderBatBotTeamFlag(value,teamName,countryCode,teamId,teamMetadata){
     "al khaleej":"al-khaleej","al-khaleej":"al-khaleej"
   };
 
-  const local=explicitNational
-    ?(validCode?"/football-logos/flags/"+validCode.toLowerCase()+".svg":"")
-    :batBotLocalTeamLogoUrl(name);
+  const clubKey=batBotNormalizeLogoName(name);
+  const clubClass=clubAliases[clubKey]
+    ?" batbot-club-"+clubAliases[clubKey]:"";
 
-  const alternatives=explicitNational
-    ?[
-      local,
-      meta.flag,
-      meta.flag_url,meta.flagUrl,
-      ...(Array.isArray(meta.flag_candidates)?meta.flag_candidates:[]),
-      raw
-    ]
-    :[
-      local,
-      ...(Array.isArray(meta.logo_candidates)?meta.logo_candidates:[]),
-      meta.logo,meta.crest,meta.image,
-      meta.logo_url,meta.logoUrl,meta.image_url,meta.imageUrl,
-      meta.logo_file,meta.badge,
-      raw
-    ];
+  const logoCandidates=explicitNational
+    ?batbotImageCandidateList([
+        "/football-logos/flags/"+flagCode+".svg",
+        meta.flag,meta.flag_url,meta.flagUrl,
+        ...(Array.isArray(meta.flag_candidates)?meta.flag_candidates:[]),
+        raw
+      ])
+    :batbotImageCandidateList([
+        localClub,
+        ...(Array.isArray(meta.logo_candidates)?meta.logo_candidates:[]),
+        meta.logo,meta.crest,meta.image,
+        meta.logo_url,meta.logoUrl,meta.image_url,meta.imageUrl,
+        meta.logo_file,meta.badge,raw
+      ]);
 
-  const candidates=batbotImageCandidateList(alternatives);
-  const imageUrl=candidates[0]||"";
-  const clubClass=!explicitNational&&clubAliases[clubKey]
-    ?" batbot-club-"+clubAliases[clubKey]
-    :"";
-  const classes="batbot-team-crest"+nationalClass+clubClass;
-  const fallbackStyle=' style="background:#24384d;color:#fff;font-weight:900;font-size:13px"';
+  const flagCandidates=!explicitNational&&flagCode
+    ?batbotImageCandidateList([
+        "/football-logos/flags/"+flagCode+".svg",
+        meta.flag,meta.flag_url,meta.flagUrl,
+        ...(Array.isArray(meta.flag_candidates)?meta.flag_candidates:[])
+      ])
+    :[];
 
-  if(imageUrl){
+  function renderVisual(candidates,kind,extraClass,fallbackText){
+    if(!candidates.length)return "";
+
+    const classes="batbot-team-crest "+kind+extraClass;
+    const first=candidates[0];
+
     return '<span class="'+classes+'">'
-      +'<img src="'+escapeHtml(imageUrl)+'" alt="'+escapeHtml(name)+'" loading="lazy"'
+      +'<img src="'+escapeHtml(first)+'" alt="'+escapeHtml(fallbackText)+'" loading="lazy"'
       +' data-image-candidates="'+escapeHtml(JSON.stringify(candidates))+'" data-image-index="0"'
       +' onerror="batbotLocalTeamImageFallback(this)">'
       +'<span class="batbot-team-crest-fallback" aria-hidden="true" style="display:none;align-items:center;justify-content:center">'
-      +escapeHtml(initials)+'</span></span>';
+      +escapeHtml(batbotTeamInitials(fallbackText))+'</span></span>';
   }
 
-  return '<span class="'+classes+'"'+fallbackStyle+' aria-label="'+escapeHtml(name)+'">'
-    +'<span class="batbot-team-crest-fallback" aria-hidden="true" style="display:flex;align-items:center;justify-content:center">'
-    +escapeHtml(initials)+'</span></span>';
-}
+  if(explicitNational){
+    const national=renderVisual(
+      logoCandidates,
+      "batbot-crest-national-flag",
+      flagCode?" batbot-crest-country-"+flagCode:"",
+      name
+    );
 
+    return national||(
+      '<span class="batbot-team-crest batbot-crest-club" aria-label="'+escapeHtml(name)+'">'
+      +'<span class="batbot-team-crest-fallback" style="display:flex;align-items:center;justify-content:center">'
+      +escapeHtml(initials)+'</span></span>'
+    );
+  }
+
+  const crest=renderVisual(
+    logoCandidates,
+    "batbot-crest-club",
+    clubClass,
+    name
+  );
+
+  return crest||(
+    '<span class="batbot-team-crest batbot-crest-club'+clubClass+'">'
+    +'<span class="batbot-team-crest-fallback" style="display:flex;align-items:center;justify-content:center">'
+    +escapeHtml(initials)+'</span></span>'
+  );
+}
 function renderBatBotAIResult(raw,modelData){
   const box=document.getElementById("smartDriveAIResult");
   if(!box)return;
@@ -10228,6 +10294,55 @@ document.addEventListener("keydown",function(event){
   color:#006da8!important;
   font-weight:950!important;
 }
+
+/* BATBOT — blason du club et drapeau du pays côte à côte */
+.batbot-team-visuals{
+  display:inline-flex!important;
+  align-items:center!important;
+  justify-content:center!important;
+  gap:6px!important;
+  max-width:100%;
+  vertical-align:middle;
+}
+.batbot-team-visuals>.batbot-team-crest{
+  flex-shrink:0!important;
+}
+.batbot-team-visuals>.batbot-crest-national-flag{
+  width:30px!important;
+  height:21px!important;
+  min-width:30px!important;
+  min-height:21px!important;
+  max-width:30px!important;
+  max-height:21px!important;
+  flex:0 0 30px!important;
+  border-radius:4px!important;
+  overflow:hidden!important;
+  background:#fff!important;
+}
+.batbot-team-visuals>.batbot-crest-national-flag img{
+  width:100%!important;
+  height:100%!important;
+  padding:0!important;
+  object-fit:cover!important;
+}
+.batbot-team-visuals .batbot-team-crest-fallback{
+  display:flex;
+  align-items:center;
+  justify-content:center;
+}
+@media(max-width:380px){
+  .batbot-team-visuals{gap:4px!important}
+  .batbot-team-visuals>.batbot-crest-national-flag{
+    width:26px!important;
+    height:18px!important;
+    min-width:26px!important;
+    min-height:18px!important;
+    max-width:26px!important;
+    max-height:18px!important;
+    flex-basis:26px!important;
+  }
+}
+
 </style>
 <script id="batbot-public-options-script">
 (function(){
