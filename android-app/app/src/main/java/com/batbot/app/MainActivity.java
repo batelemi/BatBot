@@ -101,6 +101,16 @@ public class MainActivity extends Activity {
                 }
             });
         }
+
+        @JavascriptInterface
+        public void registerPushTokenAfterLogin() {
+            runOnUiThread(new Runnable() {
+                @Override
+                public void run() {
+                    registerPushTokenInWebView();
+                }
+            });
+        }
     }
 
     private void shareWithPlatform(String platform, String message, boolean includeImage) {
@@ -324,6 +334,26 @@ public class MainActivity extends Activity {
         }
     }
 
+    private void refreshPushTokenAndRegister() {
+        FirebaseMessaging.getInstance().getToken()
+            .addOnSuccessListener(token -> {
+                if (token == null || token.trim().isEmpty()) return;
+
+                getSharedPreferences("batbot_device", MODE_PRIVATE)
+                    .edit()
+                    .putString("fcm_token", token)
+                    .apply();
+
+                if (webView != null) {
+                    registerPushTokenInWebView();
+                }
+            })
+            .addOnFailureListener(error ->
+                android.util.Log.w("BATBOT_PUSH",
+                    "Impossible de récupérer le token FCM.", error)
+            );
+    }
+
     private void registerPushTokenInWebView() {
         if (webView == null) return;
 
@@ -340,7 +370,13 @@ public class MainActivity extends Activity {
             "credentials: 'include'," +
             "headers: {'Content-Type': 'application/json'}," +
             "body: JSON.stringify({token: " + safeToken + ", platform: 'android'})" +
-            "})";
+            "})" +
+            ".then(async response => {" +
+            "const data = await response.json().catch(() => ({}));" +
+            "if (!response.ok) throw new Error('HTTP ' + response.status);" +
+            "console.info('BATBOT_PUSH: appareil enregistré.');" +
+            "})" +
+            ".catch(error => console.warn('BATBOT_PUSH: échec de synchronisation.', error));";
 
         webView.evaluateJavascript(script, null);
     }
@@ -721,6 +757,8 @@ public class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+
+        refreshPushTokenAndRegister();
 
         android.content.SharedPreferences prefs =
             getSharedPreferences(APK_DOWNLOAD_PREFS, MODE_PRIVATE);

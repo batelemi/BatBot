@@ -3571,6 +3571,12 @@ function showDashboard(user){
     window.BatBotAndroid.requestNotificationPermissionAfterLogin();
   }
 
+  // Synchroniser le token FCM après authentification.
+  if(window.BatBotAndroid &&
+     typeof window.BatBotAndroid.registerPushTokenAfterLogin==="function"){
+    window.BatBotAndroid.registerPushTokenAfterLogin();
+  }
+
   updateProfileStatuses(user);
   const username=user.username||user.name||"";
   const isPremium=Boolean(user.is_subscribed||user.subscribed||user.subscription_active);
