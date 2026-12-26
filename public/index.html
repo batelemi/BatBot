@@ -5168,9 +5168,47 @@ function renderBatBotClubKit(teamName){
     "galatasaray":{a:"#A90432",b:"#FDB912",c:"#FFFFFF",i:"GS"},
     "feyenoord":{a:"#D71920",b:"#FFFFFF",c:"#111111",i:"FEY"},
     "club brugge":{a:"#0066B3",b:"#111111",c:"#FFFFFF",i:"CB"},
-    "shakhtar donetsk":{a:"#F36C21",b:"#111111",c:"#FFFFFF",i:"SHK"}
+    "shakhtar donetsk":{a:"#F36C21",b:"#111111",c:"#FFFFFF",i:"SHK"},
+    "hull city":{a:"#F5A623",b:"#111111",c:"#FFFFFF",i:"HC",stripes:true},
+    "rangers":{a:"#0050A4",b:"#FFFFFF",c:"#D71920",i:"RFC"},
+    "rangers fc":{a:"#0050A4",b:"#FFFFFF",c:"#D71920",i:"RFC"},
+    "kilmarnock":{a:"#00529B",b:"#FFFFFF",c:"#111111",i:"K"},
+    "kilmarnock fc":{a:"#00529B",b:"#FFFFFF",c:"#111111",i:"K"},
+    "raal la louviere":{a:"#168447",b:"#FFFFFF",c:"#111111",i:"RL"},
+    "raal la louvière":{a:"#168447",b:"#FFFFFF",c:"#111111",i:"RL"},
+    "la louviere":{a:"#168447",b:"#FFFFFF",c:"#111111",i:"RL"},
+    "beveren":{a:"#F5D000",b:"#00529B",c:"#FFFFFF",i:"B"},
+    "sk beveren":{a:"#F5D000",b:"#00529B",c:"#FFFFFF",i:"B"},
+    "standard liege":{a:"#E2231A",b:"#FFFFFF",c:"#111111",i:"SL"},
+    "standard de liege":{a:"#E2231A",b:"#FFFFFF",c:"#111111",i:"SL"},
+    "union saint gilloise":{a:"#F5D000",b:"#00529B",c:"#111111",i:"USG"},
+    "union saint-gilloise":{a:"#F5D000",b:"#00529B",c:"#111111",i:"USG"},
+    "afc bournemouth":{a:"#D71920",b:"#111111",c:"#FFFFFF",i:"AB",stripes:true},
+    "bournemouth":{a:"#D71920",b:"#111111",c:"#FFFFFF",i:"AB",stripes:true}
   };
-  const palette=palettes[key]||{a:"#173D5B",b:"#FFFFFF",c:"#53CFFF",i:batbotTeamInitials(teamName)};
+
+  const fallbackPalettes=[
+    {a:"#D71920",b:"#FFFFFF",c:"#111111"},
+    {a:"#0050A4",b:"#FFFFFF",c:"#D71920"},
+    {a:"#168447",b:"#FFFFFF",c:"#111111"},
+    {a:"#F5A623",b:"#111111",c:"#FFFFFF"},
+    {a:"#6CABDD",b:"#FFFFFF",c:"#173D5B"},
+    {a:"#F5D000",b:"#00529B",c:"#111111"},
+    {a:"#670E36",b:"#95BFE5",c:"#FFFFFF"},
+    {a:"#FFFFFF",b:"#D71920",c:"#111111"},
+    {a:"#6B2C91",b:"#FFFFFF",c:"#F5D000"},
+    {a:"#008C95",b:"#FFFFFF",c:"#111111"}
+  ];
+
+  let palette=palettes[key];
+  if(!palette){
+    let hash=0;
+    for(let i=0;i<key.length;i++){
+      hash=((hash*31)+key.charCodeAt(i))>>>0;
+    }
+    const generated=fallbackPalettes[hash%fallbackPalettes.length];
+    palette={...generated,i:batbotTeamInitials(teamName),stripes:((hash>>>4)%2)===0};
+  }
   const a=palette.a,b=palette.b,c=palette.c;
   const initials=String(palette.i||batbotTeamInitials(teamName)).replace(/[^A-Z0-9]/g,"").slice(0,4)||"?";
   const stripes=palette.stripes
