@@ -83,8 +83,19 @@ async function initializePushNotifications() {
   `);
 
   await pgQuery(`
+    ALTER TABLE batbot_push_tokens
+    ADD COLUMN IF NOT EXISTS invalidated_at TIMESTAMPTZ
+  `);
+
+  await pgQuery(`
     CREATE INDEX IF NOT EXISTS idx_batbot_push_tokens_user
     ON batbot_push_tokens(user_id)
+  `);
+
+  await pgQuery(`
+    CREATE INDEX IF NOT EXISTS idx_batbot_push_tokens_active
+    ON batbot_push_tokens(user_id)
+    WHERE invalidated_at IS NULL
   `);
 }
 
@@ -170,7 +181,8 @@ const {
 const {
   initializePremiumDailyPublications,
   startPremiumDailyPublicationScheduler,
-  getActivePremiumDailyPicks
+  getActivePremiumDailyPicks,
+  processPremiumPushOutbox
 } = require("./algorithms/premium-daily-publications");
 
 const { initializeJekoPayments, createJekoPayment, checkJekoPaymentStatus, handleJekoWebhook } = require("./algorithms/jeko-payment-service");
@@ -869,8 +881,21 @@ app.post("/api/push/register", requireUser, async (req, res) => {
       DO UPDATE SET
         user_id = EXCLUDED.user_id,
         platform = EXCLUDED.platform,
+        invalidated_at = NULL,
         updated_at = NOW()
     `, [req.session.userId, token, platform]);
+
+    setImmediate(() => {
+      const { processPersonalPushOutbox } = require("./algorithms/personal-push-notifications");
+
+      processPersonalPushOutbox().catch(error => {
+        console.error("[PERSONAL PUSH] Relance après enregistrement du jeton :", error.message);
+      });
+
+      processPremiumPushOutbox().catch(error => {
+        console.error("[PREMIUM PUSH] Relance après enregistrement du jeton :", error.message);
+      });
+    });
 
     return res.json({ ok: true, message: "Appareil enregistré pour les notifications." });
   } catch (error) {

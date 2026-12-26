@@ -42,6 +42,22 @@ async function initializePersonalPushNotifications(pool) {
   `);
 
   await pool.query(`
+    ALTER TABLE batbot_personal_push_deliveries
+      ADD COLUMN IF NOT EXISTS failed_at TIMESTAMPTZ,
+      ADD COLUMN IF NOT EXISTS next_attempt_at TIMESTAMPTZ
+  `);
+  await pool.query(`
+    UPDATE batbot_personal_push_deliveries
+    SET failed_at = COALESCE(failed_at, NOW()),
+        next_attempt_at = NULL,
+        last_error = COALESCE(last_error, 'Limite historique de 10 tentatives atteinte')
+    WHERE sent_at IS NULL
+      AND failed_at IS NULL
+      AND attempts >= 10
+  `);
+
+
+  await pool.query(`
     UPDATE batbot_personal_push_outbox o
     SET had_tokens = TRUE
     WHERE EXISTS (
@@ -255,10 +271,33 @@ async function processPersonalPushOutbox() {
     if (!locked) return;
 
     const events = await client.query(`
-      SELECT id, user_id, event_key, title, body, url
-      FROM batbot_personal_push_outbox
-      WHERE sent_at IS NULL
-      ORDER BY id
+      SELECT o.id, o.user_id, o.event_key, o.title, o.body, o.url
+      FROM batbot_personal_push_outbox o
+      WHERE o.sent_at IS NULL
+        AND EXISTS (
+          SELECT 1
+          FROM batbot_push_tokens t
+          JOIN users u ON u.id = t.user_id
+          WHERE t.user_id = o.user_id
+            AND t.invalidated_at IS NULL
+            AND COALESCE(u.disabled, FALSE) = FALSE
+            AND NOT EXISTS (
+              SELECT 1
+              FROM batbot_personal_push_deliveries d
+              WHERE d.outbox_id = o.id
+                AND d.push_token_id = t.id
+                AND (
+                  d.sent_at IS NOT NULL
+                  OR d.failed_at IS NOT NULL
+                  OR d.attempts >= 10
+                  OR (
+                    d.next_attempt_at IS NOT NULL
+                    AND d.next_attempt_at > NOW()
+                  )
+                )
+            )
+        )
+      ORDER BY o.id
       LIMIT 50
     `);
 
@@ -274,7 +313,10 @@ async function processPersonalPushOutbox() {
             'UPDATE batbot_personal_push_outbox SET sent_at = NOW() WHERE id = $1 AND sent_at IS NULL',
             [event.id]
           );
-          console.log('[PERSONAL PUSH] Ancienne notification d’expiration ignorée : Premium renouvelé, utilisateur', event.user_id);
+          console.log(
+            '[PERSONAL PUSH] Notification d’expiration ignorée : abonnement renouvelé, utilisateur',
+            event.user_id
+          );
           continue;
         }
       }
@@ -284,6 +326,7 @@ async function processPersonalPushOutbox() {
         FROM batbot_push_tokens t
         JOIN users u ON u.id = t.user_id
         WHERE t.user_id = $1
+          AND t.invalidated_at IS NULL
           AND COALESCE(u.disabled, FALSE) = FALSE
       `, [event.user_id]);
 
@@ -304,15 +347,21 @@ async function processPersonalPushOutbox() {
         WHERE id = $1
       `, [event.id]);
 
-const pending = await client.query(`
-        SELECT d.id, d.push_token_id, t.token
+      const pending = await client.query(`
+        SELECT d.id, d.push_token_id, d.attempts, t.token
         FROM batbot_personal_push_deliveries d
         JOIN batbot_push_tokens t ON t.id = d.push_token_id
         JOIN users u ON u.id = t.user_id
         WHERE d.outbox_id = $1
+          AND t.invalidated_at IS NULL
           AND COALESCE(u.disabled, FALSE) = FALSE
           AND d.sent_at IS NULL
-            AND d.attempts < 10
+          AND d.failed_at IS NULL
+          AND d.attempts < 10
+          AND (
+            d.next_attempt_at IS NULL
+            OR d.next_attempt_at <= NOW()
+          )
         ORDER BY d.id
       `, [event.id]);
 
@@ -326,30 +375,59 @@ const pending = await client.query(`
           );
 
           if (result.invalidToken) {
-            await client.query(
-              'DELETE FROM batbot_push_tokens WHERE id = $1',
-              [delivery.push_token_id]
-            );
+            await client.query(`
+              UPDATE batbot_personal_push_deliveries
+              SET attempts = attempts + 1,
+                  failed_at = NOW(),
+                  next_attempt_at = NULL,
+                  last_error = $2
+              WHERE id = $1
+            `, [delivery.id, String(result.error || 'Jeton Firebase invalide').slice(0, 500)]);
 
-            console.log('[PUSH] Jeton Firebase invalide supprimé.');
+            await client.query(`
+              UPDATE batbot_push_tokens
+              SET invalidated_at = NOW(),
+                  updated_at = NOW()
+              WHERE id = $1
+            `, [delivery.push_token_id]);
+
+            console.log('[PERSONAL PUSH] Jeton invalide désactivé, historique conservé.');
             continue;
           }
 
-          await client.query(`
-            UPDATE batbot_personal_push_deliveries
-            SET attempts = attempts + 1,
-                sent_at = CASE WHEN $2 THEN NOW() ELSE sent_at END,
-                last_error = $3
-            WHERE id = $1
-          `, [
-            delivery.id,
-            result.success,
-            result.success ? null : result.error
-          ]);
+          if (result.success) {
+            await client.query(`
+              UPDATE batbot_personal_push_deliveries
+              SET attempts = attempts + 1,
+                  sent_at = NOW(),
+                  failed_at = NULL,
+                  next_attempt_at = NULL,
+                  last_error = NULL
+              WHERE id = $1
+            `, [delivery.id]);
+          } else {
+            await client.query(`
+              UPDATE batbot_personal_push_deliveries
+              SET attempts = attempts + 1,
+                  failed_at = CASE WHEN attempts + 1 >= 10 THEN NOW() ELSE NULL END,
+                  next_attempt_at = CASE
+                    WHEN attempts + 1 >= 10 THEN NULL
+                    ELSE NOW() + LEAST(60, (attempts + 1) * 5) * INTERVAL '1 minute'
+                  END,
+                  last_error = $2
+              WHERE id = $1
+            `, [delivery.id, String(result.error || 'Échec Firebase').slice(0, 500)]);
+          }
         } catch (error) {
           await client.query(`
             UPDATE batbot_personal_push_deliveries
-            SET attempts = attempts + 1, last_error = $2
+            SET attempts = attempts + 1,
+                failed_at = CASE WHEN attempts + 1 >= 10 THEN NOW() ELSE NULL END,
+                next_attempt_at = CASE
+                  WHEN attempts + 1 >= 10 THEN NULL
+                  ELSE NOW() + LEAST(60, (attempts + 1) * 5) * INTERVAL '1 minute'
+                END,
+                last_error = $2
             WHERE id = $1
           `, [
             delivery.id,
@@ -363,12 +441,28 @@ const pending = await client.query(`
         SET sent_at = NOW()
         WHERE o.id = $1
           AND o.had_tokens = TRUE
+          AND EXISTS (
+            SELECT 1
+            FROM batbot_push_tokens t
+            JOIN users u ON u.id = t.user_id
+            WHERE t.user_id = o.user_id
+              AND t.invalidated_at IS NULL
+              AND COALESCE(u.disabled, FALSE) = FALSE
+          )
           AND NOT EXISTS (
             SELECT 1
-            FROM batbot_personal_push_deliveries d
-            WHERE d.outbox_id = o.id
-              AND d.sent_at IS NULL
-              AND d.attempts < 10
+            FROM batbot_push_tokens t
+            JOIN users u ON u.id = t.user_id
+            WHERE t.user_id = o.user_id
+              AND t.invalidated_at IS NULL
+              AND COALESCE(u.disabled, FALSE) = FALSE
+              AND NOT EXISTS (
+                SELECT 1
+                FROM batbot_personal_push_deliveries d
+                WHERE d.outbox_id = o.id
+                  AND d.push_token_id = t.id
+                  AND d.sent_at IS NOT NULL
+              )
           )
       `, [event.id]);
     }
