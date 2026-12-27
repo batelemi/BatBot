@@ -10823,8 +10823,12 @@ document.addEventListener("keydown",function(event){
       openModal(freeDailyPredictionsCard,'PRONOSTICS FREE');
     });
     const openPremiumDailyButton=premiumDailyAccessCard.querySelector('#batbotOpenPremiumDailyPage');
-    if(openPremiumDailyButton)openPremiumDailyButton.addEventListener('click',function(){
-      if(premiumDailyAccessCard.hasAttribute('data-premium-subscribe'))return;
+    if(openPremiumDailyButton)openPremiumDailyButton.addEventListener('click',function(event){
+  event.stopPropagation();
+      if(!isBatBotPremiumActive()){
+        openPremiumSelectionWindow();
+        return;
+      }
       openModal(premiumDailyPredictionsCard,'PRONOSTICS FOOT PREMIUM');
       if(active!==premiumDailyPredictionsCard)return;
       loadPremiumDailyPredictions();
@@ -11322,11 +11326,10 @@ document.getElementById('headerNotificationsButton')?.addEventListener('click',f
     function syncDailyPredictionsVisibility(){
       syncSportCardsAccess();
       const freePanel=document.getElementById('batbotFreeDailyPanel');
-      const premiumActive=isBatBotPremiumActive();
-      if(freePanel)freePanel.hidden=premiumActive;
+      if(freePanel)freePanel.hidden=false;
       const freeAccessCard=document.getElementById('batbotFreeDailyAccessCard');
-      if(freeAccessCard)freeAccessCard.hidden=premiumActive;
-      return premiumActive;
+      if(freeAccessCard)freeAccessCard.hidden=false;
+      return false;
     }
 
     async function loadFreeDailyPredictions(options={}){
