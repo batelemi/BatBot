@@ -10541,13 +10541,25 @@ document.addEventListener("keydown",function(event){
         '<section class="batbot-daily-panel batbot-free-daily-panel" id="batbotFreeDailyPanel">'+
         '<h3>🟢 PRONOSTICS FREE</h3>'+
         '<div id="batbotFreeDailyPredictionsList"><p>Chargement des pronostics gratuits…</p></div>'+
-        '</section>'+
+        '<button type="button" class="btn secondary" id="batbotCloseFreeDailyPage" style="width:100%;margin-top:16px">FERMER LA PAGE</button>'+
+        '</section>';
+    dashboard.appendChild(freeDailyPredictionsCard);
+
+    const premiumDailyPredictionsCard=document.createElement('section');
+    premiumDailyPredictionsCard.className='card hidden';
+    premiumDailyPredictionsCard.id='batbotPremiumDailyPredictionsCard';
+    premiumDailyPredictionsCard.innerHTML=
         '<section class="batbot-daily-panel batbot-premium-daily-panel" id="batbotPremiumDailyPanel">'+
         '<h3>⭐ PRONOSTICS PREMIUM</h3>'+
         '<div id="batbotPremiumDailyPredictionsList"><p>Chargement des publications Premium…</p></div>'+
         '</section>';
+    dashboard.appendChild(premiumDailyPredictionsCard);
 
-    dashboard.appendChild(freeDailyPredictionsCard);
+    const freeDailyAccessCard=document.createElement('section');
+    freeDailyAccessCard.className='card hidden';
+    freeDailyAccessCard.id='batbotFreeDailyAccessCard';
+    freeDailyAccessCard.innerHTML=
+        '<button type="button" class="btn" id="batbotOpenFreeDailyPage" style="width:100%;padding:15px;font-weight:900">🟢 PRONOSTICS FREE</button>';
 
     const cards={
       profile:()=>profileCard,
@@ -10580,10 +10592,6 @@ document.addEventListener("keydown",function(event){
     let freeDailyLoading=false;
 
     function closeModal(){
-      if(freeDailyRefreshTimer){
-        clearInterval(freeDailyRefreshTimer);
-        freeDailyRefreshTimer=null;
-      }
       if(aiHistoryRefreshTimer){
         clearInterval(aiHistoryRefreshTimer);
         aiHistoryRefreshTimer=null;
@@ -10622,6 +10630,13 @@ document.addEventListener("keydown",function(event){
       modal.classList.remove('hidden');
       document.body.style.overflow='hidden';
     }
+
+    const openFreeDailyButton=freeDailyAccessCard.querySelector('#batbotOpenFreeDailyPage');
+    const closeFreeDailyButton=freeDailyPredictionsCard.querySelector('#batbotCloseFreeDailyPage');
+    if(openFreeDailyButton)openFreeDailyButton.addEventListener('click',function(){
+      openModal(freeDailyPredictionsCard,'PRONOSTICS FREE');
+    });
+    if(closeFreeDailyButton)closeFreeDailyButton.addEventListener('click',closeModal);
 
     const aiHistoryCard=document.createElement('section');
     aiHistoryCard.className='card hidden';
@@ -11096,6 +11111,8 @@ document.getElementById('headerNotificationsButton')?.addEventListener('click',f
       const freePanel=document.getElementById('batbotFreeDailyPanel');
       const premiumActive=isBatBotPremiumActive();
       if(freePanel)freePanel.hidden=premiumActive;
+      const freeAccessCard=document.getElementById('batbotFreeDailyAccessCard');
+      if(freeAccessCard)freeAccessCard.hidden=premiumActive;
       return premiumActive;
     }
 
@@ -11497,10 +11514,12 @@ function closeSheet(){sheet.classList.remove('open');sheetBackdrop.classList.rem
     const dailyMatchesCard=document.getElementById("batbotDailyMatchesCard");
     const messagesCard=document.getElementById("batbotMessagesCard");
     if(dailyMatchesCard)dailyMatchesCard.classList.add("hidden");
-    if(freeDailyPredictionsCard){
-      freeDailyPredictionsCard.classList.remove('hidden');
+    if(freeDailyAccessCard&&premiumDailyPredictionsCard){
+      freeDailyAccessCard.classList.remove('hidden');
+      premiumDailyPredictionsCard.classList.remove('hidden');
       syncDailyPredictionsVisibility();
-      if(dailyMatchesCard)dailyMatchesCard.insertAdjacentElement('afterend',freeDailyPredictionsCard);
+      if(dailyMatchesCard)dailyMatchesCard.insertAdjacentElement('afterend',freeDailyAccessCard);
+      freeDailyAccessCard.insertAdjacentElement('afterend',premiumDailyPredictionsCard);
     }
     let homeDailyPredictionsStarted=false;
     const observer=new MutationObserver(function(){
