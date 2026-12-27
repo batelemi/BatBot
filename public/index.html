@@ -2380,8 +2380,8 @@ document.addEventListener("keydown",function(event){
   font-weight:950!important;
   text-shadow:0 2px 7px rgba(0,0,0,.85);
 }
-#batbotPremiumDailyPredictionsCard[data-premium-subscribe]{cursor:pointer}
-#batbotPremiumDailyPredictionsCard[data-premium-subscribe]:active{transform:scale(.995)}
+#batbotPremiumDailyAccessCard[data-premium-subscribe]{cursor:pointer}
+#batbotPremiumDailyAccessCard[data-premium-subscribe]:active{transform:scale(.995)}
 #batbotPremiumDailyPanel.batbot-premium-locked>h3{position:relative}
 #batbotPremiumDailyPanel.batbot-premium-locked>h3::after{
   content:"ACCÈS RÉSERVÉ AUX MEMBRES PREMIUM";
@@ -2395,6 +2395,15 @@ document.addEventListener("keydown",function(event){
   background:
     linear-gradient(90deg,rgba(3,12,22,.78),rgba(3,12,22,.20)),
     url("/assets/home-cards/01-foot-gratuit-cadeau.webp") center/cover no-repeat;
+}
+#batbotPremiumDailyAccessCard{
+  padding:0!important;
+  overflow:hidden!important;
+}
+#batbotPremiumDailyAccessCard .batbot-home-sports-card-action{
+  background:
+    linear-gradient(90deg,rgba(3,12,22,.88),rgba(3,12,22,.35)),
+    url("/assets/home-cards/02-foot-premium.webp") center 30%/cover no-repeat;
 }
 @media(max-width:380px){
   .batbot-home-sports-card,
@@ -9647,7 +9656,7 @@ async function refreshCurrentUserSilently(){
     }
     updateProfileStatuses(d.user);
     if(!wasPremium&&isPremium){
-      loadPremiumDailyPredictions({silent:true});
+      /* Le chargement Premium se fait à l’ouverture de sa fenêtre. */
     }
     const badge=d.user.is_subscribed||d.user.subscribed||d.user.subscription_active;
     const el=document.getElementById("profileBadge");
@@ -10686,6 +10695,17 @@ document.addEventListener("keydown",function(event){
         '</section>';
     dashboard.appendChild(premiumDailyPredictionsCard);
 
+    const premiumDailyAccessCard=document.createElement('section');
+    premiumDailyAccessCard.className='card hidden batbot-home-sports-card batbot-home-sports-card-premium';
+    premiumDailyAccessCard.id='batbotPremiumDailyAccessCard';
+    premiumDailyAccessCard.innerHTML=
+      '<button type="button" class="batbot-home-sports-card-action" id="batbotOpenPremiumDailyPage" aria-label="Ouvrir les pronostics football Premium">'+
+      '<span class="batbot-home-sports-card-content">'+
+      '<span class="batbot-home-sports-icon" aria-hidden="true"><svg viewBox="0 0 48 48" fill="none" xmlns="http://www.w3.org/2000/svg"><circle cx="24" cy="24" r="19" stroke="currentColor" stroke-width="2.5"/><path d="m24 15 6 4.4-2.3 7.1h-7.4L18 19.4 24 15Z" stroke="currentColor" stroke-width="2.3" stroke-linejoin="round"/><path d="m24 5 0 10m16 0-10 4.4m5 18-7.3-10.9M13 37l7.3-10.5M8 15l10 4.4" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"/></svg></span>'+
+      '<span><strong class="batbot-home-sports-card-title">PRONOSTICS FOOT PREMIUM</strong></span>'+
+      '</span></button>';
+    dashboard.appendChild(premiumDailyAccessCard);
+
     const basketPremiumCard=document.createElement('section');
     basketPremiumCard.className='card hidden batbot-home-sports-card batbot-home-sports-card-premium';
     basketPremiumCard.id='batbotBasketPremiumCard';
@@ -10750,9 +10770,14 @@ document.addEventListener("keydown",function(event){
     const closeButton=modal.querySelector('.public-option-modal-close');
     let active=null;
     let freeDailyRefreshTimer=null;
+    let premiumDailyRefreshTimer=null;
     let freeDailyLoading=false;
 
     function closeModal(){
+      if(premiumDailyRefreshTimer){
+        clearInterval(premiumDailyRefreshTimer);
+        premiumDailyRefreshTimer=null;
+      }
       if(aiHistoryRefreshTimer){
         clearInterval(aiHistoryRefreshTimer);
         aiHistoryRefreshTimer=null;
@@ -10796,6 +10821,19 @@ document.addEventListener("keydown",function(event){
     const closeFreeDailyButton=freeDailyPredictionsCard.querySelector('#batbotCloseFreeDailyPage');
     if(openFreeDailyButton)openFreeDailyButton.addEventListener('click',function(){
       openModal(freeDailyPredictionsCard,'PRONOSTICS FREE');
+    });
+    const openPremiumDailyButton=premiumDailyAccessCard.querySelector('#batbotOpenPremiumDailyPage');
+    if(openPremiumDailyButton)openPremiumDailyButton.addEventListener('click',function(){
+      if(premiumDailyAccessCard.hasAttribute('data-premium-subscribe'))return;
+      openModal(premiumDailyPredictionsCard,'PRONOSTICS FOOT PREMIUM');
+      if(active!==premiumDailyPredictionsCard)return;
+      loadPremiumDailyPredictions();
+      if(premiumDailyRefreshTimer)clearInterval(premiumDailyRefreshTimer);
+      premiumDailyRefreshTimer=setInterval(function(){
+        if(active===premiumDailyPredictionsCard&&!modal.classList.contains('hidden')&&!document.hidden&&!dashboard.classList.contains('hidden')){
+          loadPremiumDailyPredictions({silent:true});
+        }
+      },30000);
     });
     if(closeFreeDailyButton)closeFreeDailyButton.addEventListener('click',closeModal);
 
@@ -11418,7 +11456,7 @@ async function loadPremiumDailyPredictions(options={}) {
     const premiumPanel = document.getElementById('batbotPremiumDailyPanel');
     if (premiumPanel) premiumPanel.hidden = false;
     if (response.status === 403 && data?.code === 'PREMIUM_REQUIRED') {
-      const premiumCard = document.getElementById('batbotPremiumDailyPredictionsCard');
+      const premiumCard = document.getElementById('batbotPremiumDailyAccessCard');
       if (premiumCard) premiumCard.setAttribute('data-premium-subscribe', '');
       if (premiumPanel) premiumPanel.classList.add('batbot-premium-locked');
       target.hidden = true;
@@ -11429,7 +11467,7 @@ async function loadPremiumDailyPredictions(options={}) {
     if (!response.ok || !data?.ok) {
       throw new Error(data?.error || 'Chargement impossible.');
     }
-    const premiumCard = document.getElementById('batbotPremiumDailyPredictionsCard');
+    const premiumCard = document.getElementById('batbotPremiumDailyAccessCard');
     if (premiumCard) premiumCard.removeAttribute('data-premium-subscribe');
     if (premiumPanel) premiumPanel.classList.remove('batbot-premium-locked');
     target.hidden = false;
@@ -11550,7 +11588,7 @@ async function loadPremiumDailyPredictions(options={}) {
       !Boolean(currentUser.disabled);
 
     if (!premiumActive) {
-      const premiumCard = document.getElementById('batbotPremiumDailyPredictionsCard');
+      const premiumCard = document.getElementById('batbotPremiumDailyAccessCard');
       const premiumPanel = document.getElementById('batbotPremiumDailyPanel');
       if (premiumCard) premiumCard.setAttribute('data-premium-subscribe', '');
       if (premiumPanel) premiumPanel.classList.add('batbot-premium-locked');
@@ -11690,13 +11728,14 @@ function closeSheet(){sheet.classList.remove('open');sheetBackdrop.classList.rem
     const dailyMatchesCard=document.getElementById("batbotDailyMatchesCard");
     const messagesCard=document.getElementById("batbotMessagesCard");
     if(dailyMatchesCard)dailyMatchesCard.classList.add("hidden");
-    if(freeDailyAccessCard&&premiumDailyPredictionsCard){
+    if(freeDailyAccessCard&&premiumDailyAccessCard){
       freeDailyAccessCard.classList.remove('hidden');
-      premiumDailyPredictionsCard.classList.remove('hidden');
+      premiumDailyAccessCard.classList.remove('hidden');
+      premiumDailyPredictionsCard.classList.add('hidden');
       syncDailyPredictionsVisibility();
       if(dailyMatchesCard)dailyMatchesCard.insertAdjacentElement('afterend',freeDailyAccessCard);
-      freeDailyAccessCard.insertAdjacentElement('afterend',premiumDailyPredictionsCard);
-      premiumDailyPredictionsCard.insertAdjacentElement('afterend',basketPremiumCard);
+      freeDailyAccessCard.insertAdjacentElement('afterend',premiumDailyAccessCard);
+      premiumDailyAccessCard.insertAdjacentElement('afterend',basketPremiumCard);
       basketPremiumCard.insertAdjacentElement('afterend',hockeyPremiumCard);
       basketPremiumCard.classList.remove('hidden');
       hockeyPremiumCard.classList.remove('hidden');
@@ -11707,6 +11746,7 @@ function closeSheet(){sheet.classList.remove('open');sheetBackdrop.classList.rem
       nav.classList.toggle('hidden',!visible);
 
       if(!visible){
+        closeModal();
         closeSheet();
         homeDailyPredictionsStarted=false;
         if(freeDailyRefreshTimer){
@@ -11720,14 +11760,12 @@ function closeSheet(){sheet.classList.remove('open');sheetBackdrop.classList.rem
         homeDailyPredictionsStarted=true;
         syncDailyPredictionsVisibility();
         loadFreeDailyPredictions();
-        loadPremiumDailyPredictions();
 
         if(freeDailyRefreshTimer)clearInterval(freeDailyRefreshTimer);
         freeDailyRefreshTimer=setInterval(function(){
           if(!document.hidden && !dashboard.classList.contains('hidden')){
             syncDailyPredictionsVisibility();
             loadFreeDailyPredictions({silent:true});
-            loadPremiumDailyPredictions({silent:true});
           }
         },30000);
       }
@@ -11737,13 +11775,11 @@ function closeSheet(){sheet.classList.remove('open');sheetBackdrop.classList.rem
     if(!dashboard.classList.contains('hidden')){
       syncDailyPredictionsVisibility();
       loadFreeDailyPredictions();
-      loadPremiumDailyPredictions();
       homeDailyPredictionsStarted=true;
       freeDailyRefreshTimer=setInterval(function(){
         if(!document.hidden && !dashboard.classList.contains('hidden')){
           syncDailyPredictionsVisibility();
           loadFreeDailyPredictions({silent:true});
-          loadPremiumDailyPredictions({silent:true});
         }
       },30000);
     }
