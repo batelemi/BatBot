@@ -10823,22 +10823,43 @@ document.addEventListener("keydown",function(event){
       openModal(freeDailyPredictionsCard,'PRONOSTICS FREE');
     });
     const openPremiumDailyButton=premiumDailyAccessCard.querySelector('#batbotOpenPremiumDailyPage');
-    if(openPremiumDailyButton)openPremiumDailyButton.addEventListener('click',function(event){
-  event.stopPropagation();
-      if(!isBatBotPremiumActive()){
-        openPremiumSelectionWindow();
-        return;
-      }
-      openModal(premiumDailyPredictionsCard,'PRONOSTICS FOOT PREMIUM');
-      if(active!==premiumDailyPredictionsCard)return;
-      loadPremiumDailyPredictions();
-      if(premiumDailyRefreshTimer)clearInterval(premiumDailyRefreshTimer);
-      premiumDailyRefreshTimer=setInterval(function(){
-        if(active===premiumDailyPredictionsCard&&!modal.classList.contains('hidden')&&!document.hidden&&!dashboard.classList.contains('hidden')){
-          loadPremiumDailyPredictions({silent:true});
+
+    if(openPremiumDailyButton){
+      openPremiumDailyButton.addEventListener('click',function(event){
+        event.preventDefault();
+        event.stopPropagation();
+
+        if(!isBatBotPremiumActive()){
+          if(typeof window.openBatBotPremiumSelectionWindow==='function'){
+            window.openBatBotPremiumSelectionWindow();
+          }else{
+            console.error('BATBOT PRO : fenêtre de souscription Premium indisponible.');
+          }
+          return;
         }
-      },30000);
-    });
+
+        openModal(premiumDailyPredictionsCard,'PRONOSTICS FOOT PREMIUM');
+
+        if(active!==premiumDailyPredictionsCard)return;
+
+        loadPremiumDailyPredictions();
+
+        if(premiumDailyRefreshTimer){
+          clearInterval(premiumDailyRefreshTimer);
+        }
+
+        premiumDailyRefreshTimer=setInterval(function(){
+          if(
+            active===premiumDailyPredictionsCard &&
+            !modal.classList.contains('hidden') &&
+            !document.hidden &&
+            !dashboard.classList.contains('hidden')
+          ){
+            loadPremiumDailyPredictions({silent:true});
+          }
+        },30000);
+      });
+    }
     if(closeFreeDailyButton)closeFreeDailyButton.addEventListener('click',closeModal);
 
     const aiHistoryCard=document.createElement('section');
