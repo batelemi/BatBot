@@ -105,7 +105,7 @@ async function getPremiumReservedFixtureIds(client, targetDate) {
       AND (prepared_for = $1::date OR published_for = $1::date)
   `, [targetDate]);
 
-  if (!result.rows.length) return null;
+  if (!result.rows.length) return new Set();
 
   const picks = result.rows[0].picks;
   if (!Array.isArray(picks)) {
@@ -190,13 +190,6 @@ async function publishPreparedPicks(client, targetDate) {
   }
 
   const premiumReservedIds = await getPremiumReservedFixtureIds(client, targetDate);
-
-  if (premiumReservedIds === null) {
-    return {
-      published: false,
-      reason: 'Préparation Premium pas encore disponible.'
-    };
-  }
 
   const prepared = await client.query(`
     SELECT prepared_picks
@@ -372,11 +365,6 @@ async function fetchDailyFixturesCached(date) {
 async function prepareDailyPicks(targetDate) {
   return withDailyLock(async client => {
     const premiumReservedIds = await getPremiumReservedFixtureIds(client, targetDate);
-
-    if (premiumReservedIds === null) {
-      console.warn(`BATBOT : préparation Free reportée, état Premium absent pour ${targetDate}.`);
-      return { skipped: true, reason: 'Préparation Premium pas encore disponible.' };
-    }
 
     const now = new Date();
     const start = targetDate === getAbidjanDate(now)
