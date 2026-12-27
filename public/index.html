@@ -2276,6 +2276,128 @@ document.addEventListener("keydown",function(event){
 }
 </style>
 
+
+<style id="batbot-home-sports-cards">
+.batbot-home-sports-card{
+  position:relative!important;
+  display:flex!important;
+  align-items:flex-end!important;
+  width:100%;
+  min-height:154px;
+  margin:14px 0!important;
+  padding:0!important;
+  overflow:hidden!important;
+  border:1px solid rgba(255,255,255,.16)!important;
+  border-radius:18px!important;
+  background-color:#102b4c!important;
+  background-size:cover!important;
+  background-position:center!important;
+  box-shadow:0 8px 24px rgba(0,0,0,.28)!important;
+  isolation:isolate;
+}
+.batbot-home-sports-card:before{
+  content:"";
+  position:absolute;
+  inset:0;
+  z-index:-1;
+  background:linear-gradient(90deg,rgba(3,12,22,.88),rgba(3,12,22,.48) 58%,rgba(3,12,22,.20)),
+             linear-gradient(0deg,rgba(3,12,22,.48),transparent 75%);
+}
+.batbot-home-sports-card-content{
+  display:flex;
+  align-items:center;
+  gap:13px;
+  width:100%;
+  min-height:154px;
+  padding:18px;
+}
+.batbot-home-sports-icon{
+  display:flex;
+  flex:0 0 48px;
+  width:48px;
+  height:48px;
+  align-items:center;
+  justify-content:center;
+  color:#f5d98b;
+  filter:drop-shadow(0 2px 5px rgba(0,0,0,.55));
+}
+.batbot-home-sports-icon svg{width:100%;height:100%;display:block}
+.batbot-home-sports-card-title{
+  margin:0;
+  color:#fff;
+  font-size:15px;
+  line-height:1.35;
+  font-weight:950;
+  letter-spacing:.35px;
+  text-shadow:0 2px 7px rgba(0,0,0,.8);
+}
+.batbot-home-sports-card-free .batbot-home-sports-icon{color:#65e69b}
+.batbot-home-sports-card-free{border-color:rgba(101,230,155,.55)!important}
+.batbot-home-sports-card-premium{border-color:rgba(245,217,139,.55)!important}
+.batbot-home-sports-card-message{
+  margin-top:7px;
+  color:#f5d98b;
+  font-size:11px;
+  line-height:1.4;
+  font-weight:850;
+  text-shadow:0 2px 6px rgba(0,0,0,.8);
+}
+.batbot-home-sports-card-action{
+  width:100%;
+  min-height:154px;
+  padding:0;
+  border:0;
+  border-radius:inherit;
+  color:inherit;
+  background:transparent;
+  text-align:left;
+  cursor:pointer;
+}
+.batbot-home-sports-card-action:focus-visible{
+  outline:3px solid #fff;
+  outline-offset:-5px;
+}
+#batbotPremiumDailyPredictionsCard{
+  padding:0!important;
+  overflow:hidden!important;
+  background:transparent!important;
+}
+#batbotPremiumDailyPanel{
+  margin:0!important;
+  border-radius:18px!important;
+  overflow:hidden!important;
+}
+#batbotPremiumDailyPanel>h3{
+  min-height:154px;
+  display:flex;
+  align-items:flex-end;
+  padding:18px!important;
+  background:
+    linear-gradient(90deg,rgba(3,12,22,.88),rgba(3,12,22,.35)),
+    url("/assets/home-cards/02-foot-premium.webp") center/cover no-repeat;
+  color:#f5d98b!important;
+  font-size:15px!important;
+  font-weight:950!important;
+  text-shadow:0 2px 7px rgba(0,0,0,.85);
+}
+#batbotPremiumDailyPredictionsList{padding:0 12px 12px}
+#batbotFreeDailyAccessCard{padding:0!important;overflow:hidden!important}
+#batbotFreeDailyAccessCard .batbot-home-sports-card-action{
+  background:
+    linear-gradient(90deg,rgba(3,12,22,.78),rgba(3,12,22,.20)),
+    url("/assets/home-cards/01-foot-gratuit-cadeau.webp") center/cover no-repeat;
+}
+@media(max-width:380px){
+  .batbot-home-sports-card,
+  .batbot-home-sports-card-content,
+  .batbot-home-sports-card-action{min-height:140px}
+  .batbot-home-sports-card-content{gap:10px;padding:14px}
+  .batbot-home-sports-icon{flex-basis:42px;width:42px;height:42px}
+  .batbot-home-sports-card-title{font-size:13px}
+  #batbotPremiumDailyPanel>h3{min-height:140px}
+}
+</style>
+
 </head>
 
 <body>
@@ -10550,16 +10672,46 @@ document.addEventListener("keydown",function(event){
     premiumDailyPredictionsCard.id='batbotPremiumDailyPredictionsCard';
     premiumDailyPredictionsCard.innerHTML=
         '<section class="batbot-daily-panel batbot-premium-daily-panel" id="batbotPremiumDailyPanel">'+
-        '<h3>⭐ PRONOSTICS PREMIUM</h3>'+
+        '<h3><span class="batbot-home-sports-icon" aria-hidden="true" style="display:inline-flex;vertical-align:middle;margin-right:10px"><svg viewBox="0 0 48 48" fill="none" xmlns="http://www.w3.org/2000/svg"><circle cx="24" cy="24" r="19" stroke="currentColor" stroke-width="2.5"/><path d="m24 15 6 4.4-2.3 7.1h-7.4L18 19.4 24 15Z" stroke="currentColor" stroke-width="2.3" stroke-linejoin="round"/><path d="m24 5 0 10m16 0-10 4.4m5 18-7.3-10.9M13 37l7.3-10.5M8 15l10 4.4" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"/></svg></span>PRONOSTICS FOOT PREMIUM</h3>'+
         '<div id="batbotPremiumDailyPredictionsList"><p>Chargement des publications Premium…</p></div>'+
         '</section>';
     dashboard.appendChild(premiumDailyPredictionsCard);
 
+    const basketPremiumCard=document.createElement('section');
+    basketPremiumCard.className='card hidden batbot-home-sports-card batbot-home-sports-card-premium';
+    basketPremiumCard.id='batbotBasketPremiumCard';
+    basketPremiumCard.innerHTML=
+      '<button type="button" class="batbot-home-sports-card-action" data-premium-subscribe aria-label="Accéder aux pronostics basket Premium" style="background-image:linear-gradient(90deg,rgba(3,12,22,.86),rgba(3,12,22,.28)),url(/assets/home-cards/03-basket-premium.webp);background-size:cover;background-position:center">'+
+      '<span class="batbot-home-sports-card-content">'+
+      '<span class="batbot-home-sports-icon" aria-hidden="true"><svg viewBox="0 0 48 48" fill="none" xmlns="http://www.w3.org/2000/svg"><circle cx="24" cy="24" r="19" stroke="currentColor" stroke-width="2.6"/><path d="M5.5 24h37M24 5v38M10.5 10.5c9 8 18 19 27 27M37.5 10.5c-9 8-18 19-27 27" stroke="currentColor" stroke-width="2.3" stroke-linecap="round"/></svg></span>'+
+      '<span><strong class="batbot-home-sports-card-title">PRONOSTICS BASKET PREMIUM</strong>'+
+      '<span class="batbot-home-sports-card-message" data-sport-soon hidden>PRONOSTICS BIENTÔT DISPONIBLES</span>'+
+      '<span class="batbot-home-sports-card-message" data-sport-locked>ACCÈS RÉSERVÉ AUX MEMBRES PREMIUM</span></span>'+
+      '</span></button>';
+    dashboard.appendChild(basketPremiumCard);
+
+    const hockeyPremiumCard=document.createElement('section');
+    hockeyPremiumCard.className='card hidden batbot-home-sports-card batbot-home-sports-card-premium';
+    hockeyPremiumCard.id='batbotHockeyPremiumCard';
+    hockeyPremiumCard.innerHTML=
+      '<button type="button" class="batbot-home-sports-card-action" data-premium-subscribe aria-label="Accéder aux pronostics hockey Premium" style="background-image:linear-gradient(90deg,rgba(3,12,22,.86),rgba(3,12,22,.28)),url(/assets/home-cards/04-hockey-premium.webp);background-size:cover;background-position:center">'+
+      '<span class="batbot-home-sports-card-content">'+
+      '<span class="batbot-home-sports-icon" aria-hidden="true"><svg viewBox="0 0 48 48" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="m9 8 23 27m-16-29L39 33M6 5l7 1 2 7-7-1-2-7Zm25 27 8 2 3 8-8-2-3-8Z" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/><ellipse cx="24" cy="40" rx="12" ry="3.5" stroke="currentColor" stroke-width="2.4"/></svg></span>'+
+      '<span><strong class="batbot-home-sports-card-title">PRONOSTICS HOCKEY PREMIUM</strong>'+
+      '<span class="batbot-home-sports-card-message" data-sport-soon hidden>PRONOSTICS BIENTÔT DISPONIBLES</span>'+
+      '<span class="batbot-home-sports-card-message" data-sport-locked>ACCÈS RÉSERVÉ AUX MEMBRES PREMIUM</span></span>'+
+      '</span></button>';
+    dashboard.appendChild(hockeyPremiumCard);
+
     const freeDailyAccessCard=document.createElement('section');
-    freeDailyAccessCard.className='card hidden';
+    freeDailyAccessCard.className='card hidden batbot-home-sports-card batbot-home-sports-card-free';
     freeDailyAccessCard.id='batbotFreeDailyAccessCard';
     freeDailyAccessCard.innerHTML=
-        '<button type="button" class="btn" id="batbotOpenFreeDailyPage" style="width:100%;padding:15px;font-weight:900">🟢 PRONOSTICS FREE</button>';
+      '<button type="button" class="batbot-home-sports-card-action" id="batbotOpenFreeDailyPage" aria-label="Ouvrir les pronostics football gratuits">'+
+      '<span class="batbot-home-sports-card-content">'+
+      '<span class="batbot-home-sports-icon" aria-hidden="true"><svg viewBox="0 0 48 48" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M9 19 24 27 39 19 24 11 9 19Z" stroke="currentColor" stroke-width="2.6" stroke-linejoin="round"/><path d="M13 22v11l11 6 11-6V22M24 27v12" stroke="currentColor" stroke-width="2.6" stroke-linejoin="round"/><path d="m34 5 1.8 3.8 4.2.6-3 2.9.7 4.2-3.7-2-3.7 2 .7-4.2-3-2.9 4.2-.6L34 5Z" fill="currentColor"/></svg></span>'+
+      '<span><strong class="batbot-home-sports-card-title">PRONOSTICS FOOT GRATUIT</strong></span>'+
+      '</span></button>';
 
     const cards={
       profile:()=>profileCard,
@@ -11107,7 +11259,27 @@ document.getElementById('headerNotificationsButton')?.addEventListener('click',f
       return Number.isFinite(premiumUntil)&&premiumUntil>Date.now()&&!Boolean(user.disabled);
     }
 
+    function syncSportCardsAccess(){
+      const premiumActive=isBatBotPremiumActive();
+      [basketPremiumCard,hockeyPremiumCard].forEach(function(card){
+        const button=card.querySelector('.batbot-home-sports-card-action');
+        const soon=card.querySelector('[data-sport-soon]');
+        const locked=card.querySelector('[data-sport-locked]');
+        if(premiumActive){
+          button.removeAttribute('data-premium-subscribe');
+          button.disabled=true;
+          button.setAttribute('aria-label','Pronostics bientôt disponibles');
+        }else{
+          button.setAttribute('data-premium-subscribe','');
+          button.disabled=false;
+        }
+        soon.hidden=!premiumActive;
+        locked.hidden=premiumActive;
+      });
+    }
+
     function syncDailyPredictionsVisibility(){
+      syncSportCardsAccess();
       const freePanel=document.getElementById('batbotFreeDailyPanel');
       const premiumActive=isBatBotPremiumActive();
       if(freePanel)freePanel.hidden=premiumActive;
@@ -11520,6 +11692,10 @@ function closeSheet(){sheet.classList.remove('open');sheetBackdrop.classList.rem
       syncDailyPredictionsVisibility();
       if(dailyMatchesCard)dailyMatchesCard.insertAdjacentElement('afterend',freeDailyAccessCard);
       freeDailyAccessCard.insertAdjacentElement('afterend',premiumDailyPredictionsCard);
+      premiumDailyPredictionsCard.insertAdjacentElement('afterend',basketPremiumCard);
+      basketPremiumCard.insertAdjacentElement('afterend',hockeyPremiumCard);
+      basketPremiumCard.classList.remove('hidden');
+      hockeyPremiumCard.classList.remove('hidden');
     }
     let homeDailyPredictionsStarted=false;
     const observer=new MutationObserver(function(){

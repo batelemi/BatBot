@@ -1,11 +1,15 @@
-const CACHE = "batbot-v10";
+const CACHE = "batbot-v11";
 const ASSETS = [
   "/offline.html",
   "/manifest.json",
   "/icon-192.png",
   "/icon-512.png",
   "/assets/branding/batbot-pro.webp",
-  "/assets/branding/batbot-pro-admin.webp"
+  "/assets/branding/batbot-pro-admin.webp",
+  "/assets/home-cards/01-foot-gratuit-cadeau.webp",
+  "/assets/home-cards/02-foot-premium.webp",
+  "/assets/home-cards/03-basket-premium.webp",
+  "/assets/home-cards/04-hockey-premium.webp"
 ];
 
 self.addEventListener("install", event => {
@@ -57,6 +61,37 @@ self.addEventListener("fetch", event => {
 
   // Les API restent toujours prioritaires sur le réseau.
   if (url.pathname.startsWith("/api/")) {
+    return;
+  }
+
+  // Images des cartes d'accueil : cache d'abord, réseau en secours.
+  const homeCardImages = [
+    "/assets/home-cards/01-foot-gratuit-cadeau.webp",
+    "/assets/home-cards/02-foot-premium.webp",
+    "/assets/home-cards/03-basket-premium.webp",
+    "/assets/home-cards/04-hockey-premium.webp"
+  ];
+
+  if (homeCardImages.includes(url.pathname)) {
+    event.respondWith((async () => {
+      const cache = await caches.open(CACHE);
+      const cached = await cache.match(request);
+      if (cached) return cached;
+
+      try {
+        const response = await fetch(request);
+        if (response.ok) {
+          try {
+            await cache.put(request, response.clone());
+          } catch (error) {
+            console.warn("BATBOT : image reçue mais non mise en cache", url.pathname);
+          }
+        }
+        return response;
+      } catch (error) {
+        return Response.error();
+      }
+    })());
     return;
   }
 
