@@ -10690,7 +10690,7 @@ document.addEventListener("keydown",function(event){
     basketPremiumCard.className='card hidden batbot-home-sports-card batbot-home-sports-card-premium';
     basketPremiumCard.id='batbotBasketPremiumCard';
     basketPremiumCard.innerHTML=
-      '<button type="button" class="batbot-home-sports-card-action" data-premium-subscribe aria-label="Accéder aux pronostics basket Premium" style="background-image:linear-gradient(90deg,rgba(3,12,22,.86),rgba(3,12,22,.28)),url(/assets/home-cards/03-basket-premium.webp);background-size:cover;background-position:center 30%">'+
+      '<button type="button" class="batbot-home-sports-card-action" aria-label="Accéder aux pronostics basket Premium" style="background-image:linear-gradient(90deg,rgba(3,12,22,.86),rgba(3,12,22,.28)),url(/assets/home-cards/03-basket-premium.webp);background-size:cover;background-position:center 30%">'+
       '<span class="batbot-home-sports-card-content">'+
       '<span class="batbot-home-sports-icon" aria-hidden="true"><svg viewBox="0 0 48 48" fill="none" xmlns="http://www.w3.org/2000/svg"><circle cx="24" cy="24" r="19" stroke="currentColor" stroke-width="2.6"/><path d="M5.5 24h37M24 5v38M10.5 10.5c9 8 18 19 27 27M37.5 10.5c-9 8-18 19-27 27" stroke="currentColor" stroke-width="2.3" stroke-linecap="round"/></svg></span>'+
       '<span><strong class="batbot-home-sports-card-title">PRONOSTICS BASKET PREMIUM</strong>'+
@@ -10703,7 +10703,7 @@ document.addEventListener("keydown",function(event){
     hockeyPremiumCard.className='card hidden batbot-home-sports-card batbot-home-sports-card-premium';
     hockeyPremiumCard.id='batbotHockeyPremiumCard';
     hockeyPremiumCard.innerHTML=
-      '<button type="button" class="batbot-home-sports-card-action" data-premium-subscribe aria-label="Accéder aux pronostics hockey Premium" style="background-image:linear-gradient(90deg,rgba(3,12,22,.86),rgba(3,12,22,.28)),url(/assets/home-cards/04-hockey-premium.webp);background-size:cover;background-position:center">'+
+      '<button type="button" class="batbot-home-sports-card-action" aria-label="Accéder aux pronostics hockey Premium" style="background-image:linear-gradient(90deg,rgba(3,12,22,.86),rgba(3,12,22,.28)),url(/assets/home-cards/04-hockey-premium.webp);background-size:cover;background-position:center">'+
       '<span class="batbot-home-sports-card-content">'+
       '<span class="batbot-home-sports-icon" aria-hidden="true"><svg viewBox="0 0 48 48" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="m9 8 23 27m-16-29L39 33M6 5l7 1 2 7-7-1-2-7Zm25 27 8 2 3 8-8-2-3-8Z" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/><ellipse cx="24" cy="40" rx="12" ry="3.5" stroke="currentColor" stroke-width="2.4"/></svg></span>'+
       '<span><strong class="batbot-home-sports-card-title">PRONOSTICS HOCKEY PREMIUM</strong>'+
@@ -11269,21 +11269,15 @@ document.getElementById('headerNotificationsButton')?.addEventListener('click',f
     }
 
     function syncSportCardsAccess(){
-      const premiumActive=isBatBotPremiumActive();
       [basketPremiumCard,hockeyPremiumCard].forEach(function(card){
         const button=card.querySelector('.batbot-home-sports-card-action');
         const soon=card.querySelector('[data-sport-soon]');
         const locked=card.querySelector('[data-sport-locked]');
-        if(premiumActive){
-          button.removeAttribute('data-premium-subscribe');
-          button.disabled=true;
-          button.setAttribute('aria-label','Pronostics bientôt disponibles');
-        }else{
-          button.setAttribute('data-premium-subscribe','');
-          button.disabled=false;
-        }
-        soon.hidden=!premiumActive;
-        locked.hidden=premiumActive;
+        button.removeAttribute('data-premium-subscribe');
+        button.disabled=true;
+        button.setAttribute('aria-label','Pronostics bientôt disponibles');
+        soon.hidden=false;
+        locked.hidden=true;
       });
     }
 
