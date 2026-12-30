@@ -142,7 +142,22 @@ function createBasketballService({
     throw new Error('Durée du cache historique Basketball invalide.');
   }
 
+  // Protection temporaire contre les refus HTTP 429 de SportAPI.ai.
+  let providerCooldownUntil = 0;
+
   async function requestJson(endpoint, label) {
+    const now = Date.now();
+
+    if (now < providerCooldownUntil) {
+      const remainingMs = providerCooldownUntil - now;
+      const error = new Error(
+        `SportAPI.ai temporairement bloqué pour Basketball. Nouvelle tentative dans ${Math.ceil(remainingMs / 1000)} seconde(s).`
+      );
+      error.status = 429;
+      error.retryAfterMs = remainingMs;
+      throw error;
+    }
+
     const apiKey = String(process.env.SPORTAPI_KEY || '').trim();
 
     if (!apiKey) {
@@ -161,11 +176,51 @@ function createBasketballService({
     });
 
     if (!response || !response.ok) {
-      const status = response?.status ?? 'inconnu';
+      const status = response?.status ?? 502;
+      const retryHeader = response?.headers?.get?.('retry-after');
+      let retryAfterMs = 60 * 1000;
+
+      if (retryHeader) {
+        const seconds = Number(retryHeader);
+        const retryDate = Date.parse(retryHeader);
+
+        if (Number.isFinite(seconds) && seconds >= 0) {
+          retryAfterMs = seconds * 1000;
+        } else if (Number.isFinite(retryDate)) {
+          retryAfterMs = Math.max(0, retryDate - Date.now());
+        }
+      }
+
+      let providerMessage = '';
+
+      if (typeof response?.text === 'function') {
+        try {
+          providerMessage = String(await response.text()).slice(0, 1000);
+        } catch {
+          providerMessage = '';
+        }
+      }
+
+      if (status === 429) {
+        providerCooldownUntil = Math.max(
+          providerCooldownUntil,
+          Date.now() + retryAfterMs
+        );
+      }
+
       const error = new Error(
         `SportAPI.ai a répondu HTTP ${status} pour Basketball (${label}).`
       );
-      error.status = response?.status || 502;
+      error.status = status;
+
+      if (status === 429) {
+        error.retryAfterMs = retryAfterMs;
+      }
+
+      if (providerMessage) {
+        error.providerMessage = providerMessage;
+      }
+
       throw error;
     }
 
@@ -177,7 +232,6 @@ function createBasketballService({
 
     return payload;
   }
-
 
   async function fetchGamesByDateUncached(date, options = {}) {
     const requestedDate = String(date || '').trim();
