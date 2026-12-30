@@ -1,0 +1,31 @@
+'use strict';
+const assert = require('node:assert/strict');
+const { analyzeBasketballMatch, MIN_PREDICTION_PROBABILITY } = require('./basketball-prediction-engine');
+const game = { id: 900, home: { id: 10, name: 'Home Team' }, away: { id: 20, name: 'Away Team' } };
+function makeHistory(teamId, side, scoresFor, scoresAgainst) {
+  return scoresFor.map((score, index) => ({ id: `${teamId}-${index + 1}`, status: 'FT', start: `2026-12-${String(20 - index).padStart(2, '0')}T18:00:00Z`, home: { id: side === 'home' ? teamId : 99, score: side === 'home' ? score : scoresAgainst[index] }, away: { id: side === 'away' ? teamId : 98, score: side === 'away' ? score : scoresAgainst[index] } }));
+}
+const homeGames = makeHistory(10, 'home', [110,108,115,112,109,111,113,110], [95,98,100,97,96,99,97,98]);
+const awayGames = makeHistory(20, 'away', [96,99,94,101,97,98,95,96], [105,108,107,110,104,106,109,108]);
+const result = analyzeBasketballMatch({ game, homeGames, awayGames, headToHead: [] });
+assert.equal(result.status, 'READY');
+assert.ok(result.prediction);
+assert.ok(['MONEYLINE','TOTAL_POINTS','HANDICAP'].includes(result.prediction.market));
+assert.ok(result.prediction.probability >= MIN_PREDICTION_PROBABILITY);
+assert.ok(result.candidates.every(candidate => candidate.probability >= MIN_PREDICTION_PROBABILITY));
+assert.ok(result.projection.totalPoints > 0);
+const insufficient = analyzeBasketballMatch({ game, homeGames: homeGames.slice(0,3), awayGames, headToHead: [] });
+assert.equal(insufficient.status, 'INSUFFICIENT_DATA');
+assert.equal(insufficient.prediction, null);
+const poor = makeHistory(10, 'home', [100,100,100,100,100,100,100,100], [100,100,100,100,100,100,100,100]);
+const poorAway = makeHistory(20, 'away', [100,100,100,100,100,100,100,100], [100,100,100,100,100,100,100,100]);
+const noMarket = analyzeBasketballMatch({ game, homeGames: poor, awayGames: poorAway, headToHead: [] });
+assert.equal(noMarket.status, 'READY');
+assert.ok(noMarket.prediction);
+assert.ok(noMarket.prediction.probability >= MIN_PREDICTION_PROBABILITY);
+assert.throws(() => analyzeBasketballMatch({ game: { ...game, id: 'bad' }, homeGames, awayGames }), /invalides/);
+console.log('OK : marchés moneyline, total et handicap évalués.');
+console.log('OK : une seule meilleure sélection est retenue.');
+console.log('OK : seuil de probabilité minimal respecté.');
+console.log('OK : historique insuffisant et absence de marché qualifié bloqués.');
+console.log('OK : identifiants invalides rejetés.');

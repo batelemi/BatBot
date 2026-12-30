@@ -166,6 +166,13 @@ const {
 } = require("./algorithms/sportapi-odds-service");
 const { fetchFixtures: fetchSportApiFixtures } = require("./algorithms/sportapi-fixtures-service");
 const { initializeSportApiQuota } = require("./algorithms/sportapi-quota");
+const { createBasketballService } = require("./algorithms/basketball/sportapi-basketball-service");
+const { createBasketballRouter } = require("./routes/basketball");
+const {
+  initializeBasketballDailyPublications,
+  startBasketballDailyPublicationScheduler,
+  getActiveBasketballDailyPicks
+} = require("./algorithms/basketball/basketball-daily-publications");
 const { createSportApiFixtureDetailsService } = require("./algorithms/sportapi-fixture-details-service");
 const { createFixtureDetailsCache } = require("./algorithms/sportapi-fixture-details-cache");
 
@@ -186,6 +193,8 @@ const {
 } = require("./algorithms/premium-daily-publications");
 
 const { initializeJekoPayments, createJekoPayment, checkJekoPaymentStatus, handleJekoWebhook } = require("./algorithms/jeko-payment-service");
+
+const basketballService = createBasketballService({ pool });
 
 const app = express();
 const sportApiFixtureDetailsService = createSportApiFixtureDetailsService();
@@ -452,6 +461,14 @@ app.use(session({
     secure: process.env.NODE_ENV === "production",
     maxAge: 7 * 24 * 60 * 60 * 1000
   }
+}));
+
+app.use("/api/basketball", createBasketballRouter({
+  requireUser,
+  pgGet,
+  pool,
+  getActiveBasketballDailyPicks,
+  basketballService
 }));
 
 app.get("/api/health", (req, res) => {
@@ -5400,6 +5417,10 @@ async function startServer() {
     startPersonalPushScheduler();
     await initializeBookmakers();
     await initializeSportApiQuota(pool);
+    await basketballService.initializeFixturesCache();
+
+    await initializeBasketballDailyPublications(pool);
+    startBasketballDailyPublicationScheduler(pool, basketballService);
     await initializeFreePredictionIp(pool);
     await initializeSportApiTeamHistoryCache(pool);
     await initializeSportApiFixturesCache();
