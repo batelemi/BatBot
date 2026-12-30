@@ -13395,34 +13395,78 @@ if ("serviceWorker" in navigator) {
 
   function renderPick(pick, container){
     const card = document.createElement('article');
-    card.style.cssText = 'background:#142338;border:1px solid #2b405a;border-radius:15px;padding:16px;margin:12px 0;';
+    card.style.cssText = [
+      'position:relative',
+      'overflow:hidden',
+      'background:linear-gradient(145deg,#172b43,#101d30)',
+      'border:2px dashed #54799e',
+      'border-radius:18px',
+      'padding:17px',
+      'margin:16px 0',
+      'box-shadow:0 12px 28px rgba(0,0,0,.22)'
+    ].join(';');
 
-    addText(card, 'div', pick.league && pick.league.name || 'Basketball', 'font-size:12px;color:#8db9ff;margin-bottom:10px;');
+    const header = document.createElement('div');
+    header.style.cssText = 'display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:15px;';
+
+    const brand = document.createElement('div');
+    brand.style.cssText = 'font-size:11px;font-weight:900;letter-spacing:1.2px;color:#9fcaff;';
+    brand.textContent = 'BATBOT PRO';
+
+    const premium = document.createElement('span');
+    premium.textContent = '🏀 PREMIUM';
+    premium.style.cssText = 'font-size:10px;font-weight:900;letter-spacing:.6px;color:#d8eaff;background:#203d5d;border:1px solid #456b91;border-radius:20px;padding:6px 9px;';
+
+    header.append(brand, premium);
+    card.appendChild(header);
+
+    const league = document.createElement('div');
+    league.textContent = pick.league && pick.league.name || 'BASKETBALL';
+    league.style.cssText = 'text-align:center;color:#a9c9ee;font-size:12px;font-weight:700;margin-bottom:15px;';
+    card.appendChild(league);
 
     const teams = document.createElement('div');
-    teams.style.cssText = 'display:flex;align-items:center;justify-content:space-between;gap:10px;text-align:center;font-weight:800;font-size:15px;';
+    teams.style.cssText = 'display:grid;grid-template-columns:minmax(0,1fr) 34px minmax(0,1fr);align-items:center;gap:8px;text-align:center;';
 
     function addTeam(team){
       const side = document.createElement('div');
-      side.style.cssText = 'flex:1;min-width:0;';
+      side.style.cssText = 'min-width:0;padding:10px 5px;background:rgba(255,255,255,.045);border-radius:12px;';
+
       if (team && typeof team.logo === 'string' && /^https?:\/\//i.test(team.logo)) {
         const img = document.createElement('img');
         img.src = team.logo;
         img.alt = '';
         img.loading = 'lazy';
-        img.style.cssText = 'width:42px;height:42px;object-fit:contain;display:block;margin:0 auto 7px;';
+        img.referrerPolicy = 'no-referrer';
+        img.style.cssText = 'width:48px;height:48px;object-fit:contain;display:block;margin:0 auto 8px;';
         side.appendChild(img);
       }
-      addText(side, 'div', team && team.name || 'Équipe inconnue');
+
+      const name = document.createElement('div');
+      name.textContent = team && team.name || 'Équipe inconnue';
+      name.style.cssText = 'font-size:13px;line-height:1.35;font-weight:800;color:#fff;overflow-wrap:anywhere;';
+      side.appendChild(name);
       return side;
     }
 
     teams.appendChild(addTeam(pick.home));
-    addText(teams, 'span', 'VS', 'color:#8db9ff;font-size:12px;');
+
+    const versus = document.createElement('div');
+    versus.textContent = 'VS';
+    versus.style.cssText = 'font-size:11px;font-weight:900;color:#8db9ff;text-align:center;';
+    teams.appendChild(versus);
+
     teams.appendChild(addTeam(pick.away));
     card.appendChild(teams);
 
-    addText(card, 'div', formatDate(pick.start), 'font-size:12px;color:#a9bad0;text-align:center;margin:12px 0;');
+    const matchInfo = document.createElement('div');
+    matchInfo.textContent = '📅 ' + formatDate(pick.start);
+    matchInfo.style.cssText = 'text-align:center;font-size:12px;color:#bdcce0;margin:14px 0 4px;';
+    card.appendChild(matchInfo);
+
+    const separator = document.createElement('div');
+    separator.style.cssText = 'border-top:1px dashed #45617e;margin:16px 0;';
+    card.appendChild(separator);
 
     const prediction = pick.prediction || {};
     const marketNames = {
@@ -13432,35 +13476,70 @@ if ("serviceWorker" in navigator) {
     };
 
     const box = document.createElement('div');
-    box.style.cssText = 'background:#102a24;border:1px solid #287b5b;border-radius:12px;padding:14px;margin-top:12px;';
+    box.style.cssText = 'background:linear-gradient(145deg,#10372e,#102a26);border:1px solid #31836a;border-radius:14px;padding:15px;';
 
-    addText(box, 'div', '🏀 PRÉDICTION PRINCIPALE', 'font-size:12px;font-weight:800;color:#83d8ad;');
-    addText(box, 'div', marketNames[prediction.market] || prediction.market || 'Marché non précisé', 'margin-top:9px;color:#c6d2e2;font-size:13px;');
-    addText(box, 'div', prediction.selection || prediction.outcome || 'Sélection non précisée', 'font-size:19px;font-weight:800;margin:8px 0;');
+    const label = document.createElement('div');
+    label.textContent = '🏀 PRÉDICTION PRINCIPALE';
+    label.style.cssText = 'font-size:11px;font-weight:900;letter-spacing:.7px;color:#91e6bd;';
+    box.appendChild(label);
+
+    const market = document.createElement('div');
+    market.textContent = marketNames[prediction.market] || prediction.market || 'Marché non précisé';
+    market.style.cssText = 'font-size:13px;color:#c5d8d0;margin-top:12px;';
+    box.appendChild(market);
+
+    const selection = document.createElement('div');
+    selection.textContent = prediction.selection || prediction.outcome || 'Sélection non précisée';
+    selection.style.cssText = 'font-size:20px;line-height:1.35;font-weight:900;color:#fff;margin:7px 0 12px;overflow-wrap:anywhere;';
+    box.appendChild(selection);
+
+    const details = document.createElement('div');
+    details.style.cssText = 'display:flex;flex-wrap:wrap;gap:8px;';
 
     const probability = Number(prediction.probability);
-    if (Number.isFinite(probability)) {
-      addText(box, 'div', 'Probabilité estimée : ' + (probability * 100).toFixed(1) + ' %', 'font-weight:700;');
+    if (prediction.probability !== null && prediction.probability !== undefined && prediction.probability !== '' && Number.isFinite(probability)) {
+      const item = document.createElement('div');
+      item.textContent = 'Probabilité : ' + (probability * 100).toFixed(1) + ' %';
+      item.style.cssText = 'background:rgba(255,255,255,.09);border-radius:8px;padding:8px 10px;font-size:12px;font-weight:800;color:#b9f2d6;';
+      details.appendChild(item);
     }
 
     if (prediction.confidence) {
-      addText(box, 'div', 'Niveau de confiance : ' + prediction.confidence, 'font-size:13px;margin-top:7px;color:#c6d2e2;');
+      const item = document.createElement('div');
+      item.textContent = 'Confiance : ' + prediction.confidence;
+      item.style.cssText = 'background:rgba(255,255,255,.09);border-radius:8px;padding:8px 10px;font-size:12px;color:#e0eee8;';
+      details.appendChild(item);
     }
 
     if (prediction.line !== null && prediction.line !== undefined) {
-      addText(box, 'div', 'Ligne : ' + prediction.line, 'font-size:13px;margin-top:6px;color:#c6d2e2;');
+      const item = document.createElement('div');
+      item.textContent = 'Ligne : ' + prediction.line;
+      item.style.cssText = 'background:rgba(255,255,255,.09);border-radius:8px;padding:8px 10px;font-size:12px;color:#e0eee8;';
+      details.appendChild(item);
     }
 
+    box.appendChild(details);
     card.appendChild(box);
 
     const projection = pick.projection;
     if (projection && Number.isFinite(Number(projection.homePoints)) && Number.isFinite(Number(projection.awayPoints))) {
-      addText(card, 'div',
-        'Projection : ' + (pick.home && pick.home.name || 'Domicile') + ' ' +
-        projection.homePoints + ' – ' + projection.awayPoints + ' ' +
-        (pick.away && pick.away.name || 'Extérieur'),
-        'font-size:13px;color:#b8d8c8;margin-top:12px;'
-      );
+      const score = document.createElement('div');
+      score.style.cssText = 'margin-top:13px;padding:12px;background:rgba(141,185,255,.08);border:1px solid #355575;border-radius:11px;text-align:center;';
+
+      const scoreLabel = document.createElement('div');
+      scoreLabel.textContent = 'SCORE PROJETÉ';
+      scoreLabel.style.cssText = 'font-size:10px;font-weight:900;letter-spacing:1px;color:#9fcaff;margin-bottom:7px;';
+      score.appendChild(scoreLabel);
+
+      const scoreValue = document.createElement('div');
+      scoreValue.textContent =
+        (pick.home && pick.home.name || 'Domicile') + '  ' +
+        projection.homePoints + ' – ' + projection.awayPoints + '  ' +
+        (pick.away && pick.away.name || 'Extérieur');
+      scoreValue.style.cssText = 'font-size:13px;font-weight:800;color:#e6f0ff;line-height:1.5;';
+      score.appendChild(scoreValue);
+
+      card.appendChild(score);
     }
 
     container.appendChild(card);
