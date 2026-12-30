@@ -1,0 +1,35 @@
+BATBOT PRO - BASKETBALL PREMIUM V1 PATCH
+
+Files included:
+- algorithms/basketball/basketball-prediction-engine.js (new)
+- algorithms/basketball/test-basketball-prediction-engine.js (new)
+- algorithms/basketball/sportapi-basketball-service.js (updated)
+- algorithms/basketball/test-sportapi-basketball-service.js (updated)
+- routes/basketball/index.js (updated)
+- public/index.html (updated Basketball Premium interface)
+
+Install in Termux from the repository root after copying this archive into /sdcard/Download:
+
+1) Create fresh backups:
+cp -p algorithms/basketball/sportapi-basketball-service.js algorithms/basketball/sportapi-basketball-service.js.backup-before-basketball-v1-20261230
+cp -p algorithms/basketball/test-sportapi-basketball-service.js algorithms/basketball/test-sportapi-basketball-service.js.backup-before-basketball-v1-20261230
+cp -p routes/basketball/index.js routes/basketball/index.js.backup-before-basketball-v1-20261230
+cp -p public/index.html public/index.html.backup-before-basketball-v1-20261230
+
+2) Extract the patch (does not include or replace Football modules, quota modules, DB files, or old backups):
+tar -xzf /sdcard/Download/BATBOT-BASKETBALL-V1-PATCH.tar.gz -C ~/BatBot-deploy --strip-components=1
+
+3) Run tests:
+node algorithms/basketball/test-basketball-prediction-engine.js
+node algorithms/basketball/test-basketball-history.js
+node algorithms/basketball/test-basketball-team-stats.js
+node algorithms/basketball/test-basketball-h2h.js
+node algorithms/basketball/test-sportapi-basketball-service.js
+
+Notes:
+- The engine is a first baseline model using recent completed team games and home/away splits.
+- It refuses to issue a prediction unless each team has at least five usable completed matches.
+- Probabilities are not yet calibrated with out-of-time historical backtesting.
+- This patch adds an on-demand Premium match-analysis interface. It does not yet implement scheduled/shared daily publication persistence.
+- Player props and player availability are not predicted in this version because reliable pre-game player availability/role data is not yet integrated.
+- No Football, shared quota, database schema, or production environment files are changed by this patch.

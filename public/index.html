@@ -10710,7 +10710,7 @@ document.addEventListener("keydown",function(event){
     basketPremiumCard.className='card hidden batbot-home-sports-card batbot-home-sports-card-premium';
     basketPremiumCard.id='batbotBasketPremiumCard';
     basketPremiumCard.innerHTML=
-      '<button type="button" class="batbot-home-sports-card-action" aria-label="Accéder aux pronostics basket Premium" style="background-image:linear-gradient(90deg,rgba(3,12,22,.86),rgba(3,12,22,.28)),url(/assets/home-cards/03-basket-premium.webp);background-size:cover;background-position:center 30%">'+
+      '<button type="button" id="batbotOpenBasketPremium" class="batbot-home-sports-card-action" aria-label="Accéder aux pronostics basket Premium" style="background-image:linear-gradient(90deg,rgba(3,12,22,.86),rgba(3,12,22,.28)),url(/assets/home-cards/03-basket-premium.webp);background-size:cover;background-position:center 30%">'+
       '<span class="batbot-home-sports-card-content">'+
       '<span class="batbot-home-sports-icon" aria-hidden="true"><svg viewBox="0 0 48 48" fill="none" xmlns="http://www.w3.org/2000/svg"><circle cx="24" cy="24" r="19" stroke="currentColor" stroke-width="2.6"/><path d="M5.5 24h37M24 5v38M10.5 10.5c9 8 18 19 27 27M37.5 10.5c-9 8-18 19-27 27" stroke="currentColor" stroke-width="2.3" stroke-linecap="round"/></svg></span>'+
       '<span><strong class="batbot-home-sports-card-title">PRONOSTICS BASKET PREMIUM</strong>'+
@@ -13216,6 +13216,242 @@ if ("serviceWorker" in navigator) {
     observer.observe(document.body,{subtree:true,childList:true});
   }
   if(document.readyState==='loading') document.addEventListener('DOMContentLoaded',start,{once:true}); else start();
+})();
+</script>
+
+
+<script id="batbotBasketballPremiumUi">
+(function(){
+  'use strict';
+
+  if (window.__batbotBasketballPremiumUiLoaded) return;
+  window.__batbotBasketballPremiumUiLoaded = true;
+
+  let refreshTimer = null;
+  let loading = false;
+
+  function openPanel(){
+    let panel = document.getElementById('batbotBasketballPremiumPanel');
+
+    if (panel) {
+      panel.hidden = false;
+      startRefresh();
+      checkAccess();
+      return panel;
+    }
+
+    panel = document.createElement('section');
+    panel.id = 'batbotBasketballPremiumPanel';
+    panel.setAttribute('role','dialog');
+    panel.setAttribute('aria-modal','true');
+    panel.setAttribute('aria-label','Pronostics Basketball Premium');
+    panel.style.cssText = 'position:fixed;inset:0;z-index:10050;background:rgba(3,10,20,.96);color:#fff;overflow:auto;padding:20px 14px 40px;';
+
+    panel.innerHTML = '<div style="max-width:760px;margin:0 auto"><div style="display:flex;align-items:center;justify-content:space-between;gap:12px"><div><div style="font-size:12px;letter-spacing:1.5px;color:#8db9ff">BATBOT PRO</div><h2 style="margin:5px 0 14px">🏀 BASKETBALL PREMIUM</h2></div><button type="button" data-basket-close style="border:0;border-radius:12px;padding:10px 14px;font-size:20px">×</button></div><p style="color:#c6d2e2">Les meilleures sélections Basketball publiées par BATBOT PRO.</p><div data-basket-status style="padding:12px;color:#c6d2e2">Vérification de votre accès Premium…</div><div data-basket-publications></div><p style="font-size:12px;color:#9aabc1;margin-top:20px">Les probabilités de cette première version sont expérimentales et ne sont pas encore calibrées par backtesting.</p></div>';
+
+    document.body.appendChild(panel);
+
+    panel.querySelector('[data-basket-close]').addEventListener('click', closePanel);
+    panel.addEventListener('click', function(event){
+      if (event.target === panel) closePanel();
+    });
+
+    checkAccess();
+    startRefresh();
+    return panel;
+  }
+
+  function closePanel(){
+    const panel = document.getElementById('batbotBasketballPremiumPanel');
+    if (panel) panel.hidden = true;
+    stopRefresh();
+  }
+
+  function startRefresh(){
+    stopRefresh();
+    refreshTimer = window.setInterval(function(){
+      const panel = document.getElementById('batbotBasketballPremiumPanel');
+      if (panel && !panel.hidden) loadPublications();
+      else stopRefresh();
+    }, 30000);
+  }
+
+  function stopRefresh(){
+    if (refreshTimer !== null) {
+      window.clearInterval(refreshTimer);
+      refreshTimer = null;
+    }
+  }
+
+  function status(message){
+    const panel = document.getElementById('batbotBasketballPremiumPanel');
+    const node = panel && panel.querySelector('[data-basket-status]');
+    if (node) node.textContent = message;
+  }
+
+  async function checkAccess(){
+    try {
+      const response = await fetch('/api/basketball/access', {
+        credentials:'same-origin',
+        headers:{Accept:'application/json'}
+      });
+      const data = await response.json();
+
+      if (!response.ok) throw new Error(data.error || 'Accès Premium requis.');
+
+      const card = document.getElementById('batbotBasketPremiumCard');
+      const locked = card && card.querySelector('[data-sport-locked]');
+      if (locked) locked.hidden = true;
+
+      await loadPublications();
+    } catch(error) {
+      status(error.message + ' Vérifiez votre abonnement Premium.');
+    }
+  }
+
+  function addText(parent, tag, value, css){
+    const node = document.createElement(tag);
+    node.textContent = value == null ? '' : String(value);
+    if (css) node.style.cssText = css;
+    parent.appendChild(node);
+    return node;
+  }
+
+  function formatDate(value){
+    if (!value) return 'Horaire non communiqué';
+    const date = new Date(value);
+    if (Number.isNaN(date.getTime())) return String(value);
+    return new Intl.DateTimeFormat('fr-FR', {
+      timeZone:'Africa/Abidjan',
+      day:'2-digit',
+      month:'2-digit',
+      year:'numeric',
+      hour:'2-digit',
+      minute:'2-digit'
+    }).format(date);
+  }
+
+  function renderPick(pick, container){
+    const card = document.createElement('article');
+    card.style.cssText = 'background:#142338;border:1px solid #2b405a;border-radius:15px;padding:16px;margin:12px 0;';
+
+    addText(card, 'div', pick.league && pick.league.name || 'Basketball', 'font-size:12px;color:#8db9ff;margin-bottom:10px;');
+
+    const teams = document.createElement('div');
+    teams.style.cssText = 'display:flex;align-items:center;justify-content:space-between;gap:10px;text-align:center;font-weight:800;font-size:15px;';
+
+    function addTeam(team){
+      const side = document.createElement('div');
+      side.style.cssText = 'flex:1;min-width:0;';
+      if (team && typeof team.logo === 'string' && /^https?:\/\//i.test(team.logo)) {
+        const img = document.createElement('img');
+        img.src = team.logo;
+        img.alt = '';
+        img.loading = 'lazy';
+        img.style.cssText = 'width:42px;height:42px;object-fit:contain;display:block;margin:0 auto 7px;';
+        side.appendChild(img);
+      }
+      addText(side, 'div', team && team.name || 'Équipe inconnue');
+      return side;
+    }
+
+    teams.appendChild(addTeam(pick.home));
+    addText(teams, 'span', 'VS', 'color:#8db9ff;font-size:12px;');
+    teams.appendChild(addTeam(pick.away));
+    card.appendChild(teams);
+
+    addText(card, 'div', formatDate(pick.start), 'font-size:12px;color:#a9bad0;text-align:center;margin:12px 0;');
+
+    const prediction = pick.prediction || {};
+    const marketNames = {
+      MONEYLINE:'Vainqueur du match',
+      TOTAL_POINTS:'Total de points',
+      HANDICAP:'Handicap'
+    };
+
+    const box = document.createElement('div');
+    box.style.cssText = 'background:#102a24;border:1px solid #287b5b;border-radius:12px;padding:14px;margin-top:12px;';
+
+    addText(box, 'div', '🏀 PRÉDICTION PRINCIPALE', 'font-size:12px;font-weight:800;color:#83d8ad;');
+    addText(box, 'div', marketNames[prediction.market] || prediction.market || 'Marché non précisé', 'margin-top:9px;color:#c6d2e2;font-size:13px;');
+    addText(box, 'div', prediction.selection || prediction.outcome || 'Sélection non précisée', 'font-size:19px;font-weight:800;margin:8px 0;');
+
+    const probability = Number(prediction.probability);
+    if (Number.isFinite(probability)) {
+      addText(box, 'div', 'Probabilité estimée : ' + (probability * 100).toFixed(1) + ' %', 'font-weight:700;');
+    }
+
+    if (prediction.confidence) {
+      addText(box, 'div', 'Niveau de confiance : ' + prediction.confidence, 'font-size:13px;margin-top:7px;color:#c6d2e2;');
+    }
+
+    if (prediction.line !== null && prediction.line !== undefined) {
+      addText(box, 'div', 'Ligne : ' + prediction.line, 'font-size:13px;margin-top:6px;color:#c6d2e2;');
+    }
+
+    card.appendChild(box);
+
+    const projection = pick.projection;
+    if (projection && Number.isFinite(Number(projection.homePoints)) && Number.isFinite(Number(projection.awayPoints))) {
+      addText(card, 'div',
+        'Projection : ' + (pick.home && pick.home.name || 'Domicile') + ' ' +
+        projection.homePoints + ' – ' + projection.awayPoints + ' ' +
+        (pick.away && pick.away.name || 'Extérieur'),
+        'font-size:13px;color:#b8d8c8;margin-top:12px;'
+      );
+    }
+
+    container.appendChild(card);
+  }
+
+  async function loadPublications(){
+    const panel = document.getElementById('batbotBasketballPremiumPanel');
+    if (!panel || panel.hidden || loading) return;
+
+    const container = panel.querySelector('[data-basket-publications]');
+    if (!container) return;
+
+    loading = true;
+    status('Chargement des publications Basketball Premium…');
+
+    try {
+      const response = await fetch('/api/basketball/publications', {
+        credentials:'same-origin',
+        headers:{Accept:'application/json'},
+        cache:'no-store'
+      });
+
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || 'Impossible de charger les publications.');
+
+      container.replaceChildren();
+
+      const picks = Array.isArray(data.picks) ? data.picks : [];
+
+      if (data.published !== true || picks.length === 0) {
+        status('Aucun pronostic Basketball Premium publié pour le moment. Les prochaines publications apparaîtront automatiquement ici.');
+        return;
+      }
+
+      picks.forEach(function(pick){
+        renderPick(pick, container);
+      });
+
+      status(picks.length + ' pronostic(s) Basketball Premium publié(s) pour le ' + (data.date || 'aujourd’hui') + '.');
+    } catch(error) {
+      status(error.message);
+    } finally {
+      loading = false;
+    }
+  }
+
+  document.addEventListener('click', function(event){
+    if (event.target.closest('#batbotOpenBasketPremium')) openPanel();
+  });
+
+  document.addEventListener('keydown', function(event){
+    if (event.key === 'Escape') closePanel();
+  });
 })();
 </script>
 
