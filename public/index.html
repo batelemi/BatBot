@@ -11332,16 +11332,27 @@ document.getElementById('headerNotificationsButton')?.addEventListener('click',f
     }
 
     function syncSportCardsAccess(){
-      [basketPremiumCard,hockeyPremiumCard].forEach(function(card){
-        const button=card.querySelector('.batbot-home-sports-card-action');
-        const soon=card.querySelector('[data-sport-soon]');
-        const locked=card.querySelector('[data-sport-locked]');
-        button.removeAttribute('data-premium-subscribe');
-        button.disabled=true;
-        button.setAttribute('aria-label','Pronostics bientôt disponibles');
-        soon.hidden=false;
-        locked.hidden=true;
-      });
+      // Basketball Premium est disponible : laisser sa carte interactive.
+      const basketButton=basketPremiumCard.querySelector('.batbot-home-sports-card-action');
+      const basketSoon=basketPremiumCard.querySelector('[data-sport-soon]');
+      const basketLocked=basketPremiumCard.querySelector('[data-sport-locked]');
+
+      basketButton.removeAttribute('data-premium-subscribe');
+      basketButton.disabled=false;
+      basketButton.setAttribute('aria-label','Accéder aux pronostics Basket Premium');
+      basketSoon.hidden=true;
+      basketLocked.hidden=isBatBotPremiumActive();
+
+      // Hockey reste indisponible pour le moment.
+      const hockeyButton=hockeyPremiumCard.querySelector('.batbot-home-sports-card-action');
+      const hockeySoon=hockeyPremiumCard.querySelector('[data-sport-soon]');
+      const hockeyLocked=hockeyPremiumCard.querySelector('[data-sport-locked]');
+
+      hockeyButton.removeAttribute('data-premium-subscribe');
+      hockeyButton.disabled=true;
+      hockeyButton.setAttribute('aria-label','Pronostics bientôt disponibles');
+      hockeySoon.hidden=false;
+      hockeyLocked.hidden=true;
     }
 
     function syncDailyPredictionsVisibility(){
