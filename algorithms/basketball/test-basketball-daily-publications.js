@@ -102,7 +102,7 @@ function createMockPool() {
 function createGame(id = '900') {
   return {
     id,
-    start: '2026-12-30T18:00:00Z',
+    start: new Date(Date.now() + 3600000).toISOString(),
     status: 'NS',
     eligibility: { scheduled: true },
     league: { id: '1', name: 'Test League' },

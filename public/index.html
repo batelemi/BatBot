@@ -2334,13 +2334,30 @@ document.addEventListener("keydown",function(event){
 .batbot-home-sports-card-free .batbot-home-sports-icon{color:#65e69b}
 .batbot-home-sports-card-free{border-color:rgba(101,230,155,.55)!important}
 .batbot-home-sports-card-premium{border-color:rgba(245,217,139,.55)!important}
-.batbot-home-sports-card-message{
-  margin-top:7px;
+#batbotPremiumDailyAccessCard .batbot-home-sports-card-content > span:last-child,
+#batbotBasketPremiumCard .batbot-home-sports-card-content > span:last-child{
+  display:flex;
+  flex-direction:column;
+  align-items:flex-start;
+  gap:9px;
+  min-width:0;
+}
+#batbotPremiumDailyAccessCard .batbot-home-sports-card-title,
+#batbotBasketPremiumCard .batbot-home-sports-card-title{
+  display:block;
+}
+#batbotPremiumDailyAccessCard .batbot-home-sports-card-message,
+#batbotBasketPremiumCard .batbot-home-sports-card-message{
+  display:block;
+  margin:0;
   color:#f5d98b;
   font-size:11px;
-  line-height:1.4;
+  line-height:1.5;
   font-weight:850;
   text-shadow:0 2px 6px rgba(0,0,0,.8);
+}
+.batbot-home-sports-card-message[hidden]{
+  display:none!important;
 }
 .batbot-home-sports-card-action{
   width:100%;
@@ -11333,16 +11350,25 @@ document.getElementById('headerNotificationsButton')?.addEventListener('click',f
     }
 
     function syncSportCardsAccess(){
-      // Basketball Premium : bientôt disponible, réservé aux membres Premium.
+      // Basketball Premium : accès selon l'abonnement actif.
       const basketButton=basketPremiumCard.querySelector('.batbot-home-sports-card-action');
       const basketSoon=basketPremiumCard.querySelector('[data-sport-soon]');
       const basketLocked=basketPremiumCard.querySelector('[data-sport-locked]');
+      const basketPremiumActive=isBatBotPremiumActive();
 
-      basketButton.removeAttribute('data-premium-subscribe');
-      basketButton.disabled=true;
-      basketButton.setAttribute('aria-label','Pronostics Basket Premium bientôt disponibles');
-      basketSoon.hidden=false;
-      basketLocked.hidden=false;
+      basketButton.disabled=false;
+
+      if(basketPremiumActive){
+        basketButton.removeAttribute('data-premium-subscribe');
+        basketButton.setAttribute('aria-label','Ouvrir les pronostics Basketball Premium');
+        basketSoon.hidden=true;
+        basketLocked.hidden=true;
+      }else{
+        basketButton.setAttribute('data-premium-subscribe','');
+        basketButton.setAttribute('aria-label','Voir les offres Premium pour le Basketball');
+        basketSoon.hidden=true;
+        basketLocked.hidden=false;
+      }
 
       // Hockey reste indisponible pour le moment.
       const hockeyButton=hockeyPremiumCard.querySelector('.batbot-home-sports-card-action');
@@ -13495,7 +13521,13 @@ if ("serviceWorker" in navigator) {
   }
 
   document.addEventListener('click', function(event){
-    if (event.target.closest('#batbotOpenBasketPremium')) openPanel();
+    const trigger = event.target.closest('#batbotOpenBasketPremium');
+    if (!trigger || trigger.disabled) return;
+
+    // Le gestionnaire d'abonnement ouvre seul la fenêtre des offres.
+    if (trigger.hasAttribute('data-premium-subscribe')) return;
+
+    openPanel();
   });
 
   document.addEventListener('keydown', function(event){
