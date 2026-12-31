@@ -13284,7 +13284,7 @@ if ("serviceWorker" in navigator) {
     panel.setAttribute('aria-label','Pronostics Basketball Premium');
     panel.style.cssText = 'position:fixed;inset:0;z-index:10050;background:rgba(3,10,20,.96);color:#fff;overflow:auto;padding:20px 14px 40px;';
 
-    panel.innerHTML = '<div style="max-width:760px;margin:0 auto"><div style="display:flex;align-items:center;justify-content:space-between;gap:12px"><div><div style="font-size:12px;letter-spacing:1.5px;color:#8db9ff">BATBOT PRO</div><h2 style="margin:5px 0 14px">🏀 BASKETBALL PREMIUM</h2></div><button type="button" data-basket-close style="border:0;border-radius:12px;padding:10px 14px;font-size:20px">×</button></div><div style="margin:8px 0 16px;overflow:hidden;border-radius:14px;background:#101d30"><img src="/assets/home-cards/03-basket-premium.webp" alt="Lakers contre Warriors" style="display:block;width:100%;max-height:210px;object-fit:cover;object-position:center"><div style="padding:14px 12px;text-align:center"><div style="font-size:15px;font-weight:800;line-height:1.5;letter-spacing:.4px;color:#fff">LES MEILLEURES SÉLECTIONS BASKETBALL PUBLIÉES PAR BATBOT PRO</div><div data-basket-publication-meta style="margin-top:8px;font-size:13px;font-weight:700;color:#8db9ff">Chargement des publications…</div></div></div><div data-basket-status style="padding:12px;color:#c6d2e2">Vérification de votre accès Premium…</div><div data-basket-publications></div><p style="font-size:12px;color:#9aabc1;margin-top:20px">Les probabilités de cette première version sont expérimentales et ne sont pas encore calibrées par backtesting.</p></div>';
+    panel.innerHTML = '<div style="max-width:760px;margin:0 auto"><div style="display:flex;align-items:center;justify-content:space-between;gap:12px"><div><div style="font-size:12px;letter-spacing:1.5px;color:#8db9ff">BATBOT PRO</div><h2 style="margin:5px 0 14px">🏀 BASKETBALL PREMIUM</h2></div><button type="button" data-basket-close style="border:0;border-radius:12px;padding:10px 14px;font-size:20px">×</button></div><div style="margin:14px 0 16px;overflow:hidden;border-radius:14px;background:#101d30"><img src="/assets/home-cards/03-basket-premium.webp" alt="Lakers contre Warriors" style="display:block;width:100%;max-height:170px;object-fit:cover;object-position:center"><div style="padding:14px 12px;text-align:center"><div style="font-size:15px;font-weight:800;line-height:1.5;letter-spacing:.4px;color:#fff">LES MEILLEURES SÉLECTIONS BASKETBALL PUBLIÉES PAR BATBOT PRO</div><div data-basket-publication-meta style="margin-top:8px;font-size:13px;font-weight:700;color:#8db9ff">Chargement des publications…</div></div></div><div data-basket-status style="padding:12px;color:#c6d2e2">Vérification de votre accès Premium…</div><div data-basket-publications></div><p style="font-size:12px;color:#9aabc1;margin-top:20px">Les probabilités de cette première version sont expérimentales et ne sont pas encore calibrées par backtesting.</p></div>';
 
     panel.hidden = true;
     document.body.appendChild(panel);
@@ -13592,7 +13592,6 @@ if ("serviceWorker" in navigator) {
         renderPick(pick, container);
       });
 
-      status(picks.length + ' pronostic(s) Basketball Premium publié(s) pour le ' + (data.date || 'aujourd’hui') + '.');
       return true;
     } catch(error) {
       if (error && error.premiumRequired) {
