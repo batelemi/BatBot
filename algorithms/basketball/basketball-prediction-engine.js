@@ -112,17 +112,8 @@ function analyzeBasketballMatch({ game, homeGames, awayGames, headToHead = [] } 
   const homeSelection = homeWinProbability >= awayWinProbability;
   addCandidate({ market: 'MONEYLINE', selection: homeSelection ? `${homeName} gagne` : `${awayName} gagne`, outcome: homeSelection ? 'HOME_WIN' : 'AWAY_WIN', probability: Math.max(homeWinProbability, awayWinProbability) });
 
-  // Internal model thresholds, not bookmaker lines.
-  const totalLine = roundTo(expectedTotal - 10, 5);
-  const overProbability = normalCdf(expectedTotal - totalLine, totalSpread);
-  const underProbability = 1 - overProbability;
-  const totalSelection = overProbability >= underProbability;
-  addCandidate({ market: 'TOTAL_POINTS', line: totalLine, selection: totalSelection ? `Plus de ${totalLine} points` : `Moins de ${totalLine} points`, outcome: totalSelection ? 'OVER' : 'UNDER', probability: Math.max(overProbability, underProbability) });
-
-  const handicapLine = Math.max(0, roundTo(Math.abs(expectedMargin) - 8, 5));
-  const handicapProbability = normalCdf(Math.abs(expectedMargin), marginSpread);
-  const handicapHome = expectedMargin >= 0;
-  addCandidate({ market: 'HANDICAP', line: handicapLine, selection: handicapHome ? `${homeName} avec handicap -${handicapLine}` : `${awayName} avec handicap -${handicapLine}`, outcome: handicapHome ? 'HOME_HANDICAP' : 'AWAY_HANDICAP', probability: handicapProbability });
+  // Total Points et Handicap sont désactivés jusqu'à l'intégration
+  // de vraies lignes bookmaker et de calculs adaptés à ces lignes.
 
   candidates.sort((a, b) => b.probability - a.probability);
   const best = candidates[0] || null;
