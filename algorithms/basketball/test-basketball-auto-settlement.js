@@ -29,16 +29,49 @@ function makeGame(id, status, homeScore = null, awayScore = null) {
   };
 }
 
-function createMockPool(initialPicks) {
+function createMockPool(initialPicks, options = {}) {
   const state = {
     picks: structuredClone(initialPicks),
     updateCount: 0,
+    outboxEvents: [],
     queries: []
   };
+
+  let transactionSnapshot = null;
 
   const client = {
     async query(sql, params = []) {
       state.queries.push(sql);
+
+      if (sql.trim() === 'BEGIN') {
+        if (transactionSnapshot) {
+          throw new Error('Transaction déjà ouverte dans le faux pool.');
+        }
+
+        transactionSnapshot = {
+          picks: structuredClone(state.picks),
+          updateCount: state.updateCount,
+          outboxEvents: structuredClone(state.outboxEvents)
+        };
+
+        return { rows: [] };
+      }
+
+      if (sql.trim() === 'COMMIT') {
+        transactionSnapshot = null;
+        return { rows: [] };
+      }
+
+      if (sql.trim() === 'ROLLBACK') {
+        if (transactionSnapshot) {
+          state.picks = transactionSnapshot.picks;
+          state.updateCount = transactionSnapshot.updateCount;
+          state.outboxEvents = transactionSnapshot.outboxEvents;
+          transactionSnapshot = null;
+        }
+
+        return { rows: [] };
+      }
 
       if (sql.includes('pg_try_advisory_lock')) {
         return { rows: [{ locked: true }] };
@@ -57,10 +90,28 @@ function createMockPool(initialPicks) {
         };
       }
 
+      if (sql.includes('INSERT INTO batbot_basketball_push_outbox')) {
+        if (options.failPushInsert) {
+          throw new Error('Échec simulé de mise en file Push.');
+        }
+
+        const [eventKey, title, body, url] = params;
+
+        if (!state.outboxEvents.some(event => event.eventKey === eventKey)) {
+          state.outboxEvents.push({ eventKey, title, body, url });
+        }
+
+        return { rows: [] };
+      }
+
       if (sql.includes('UPDATE batbot_basketball_daily_publications')) {
+        if (options.updateRowCount === 0) {
+          return { rows: [], rowCount: 0 };
+        }
+
         state.picks = JSON.parse(params[1]);
         state.updateCount++;
-        return { rows: [] };
+        return { rows: [], rowCount: 1 };
       }
 
       throw new Error(`Requête SQL inattendue : ${sql}`);
@@ -117,6 +168,8 @@ async function main() {
   assert.equal(first.postponed, 1);
   assert.equal(first.cancelled, 1);
   assert.equal(pool.state.updateCount, 1);
+  assert.equal(pool.state.outboxEvents.length, 1);
+  assert.match(pool.state.outboxEvents[0].title, /BASKETBALL VALIDÉ/);
 
   const byId = new Map(
     pool.state.picks.map(pick => [pick.gameId, pick])
@@ -147,10 +200,74 @@ async function main() {
   // Seul le match reporté est encore vérifié ; aucun nouveau règlement
   // ne doit être enregistré si son statut n'a pas changé.
   assert.equal(pool.state.updateCount, 1);
+  assert.equal(pool.state.outboxEvents.length, 1);
   assert.equal(apiCalls, 2);
 
   console.log('OK : aucun double règlement au deuxième passage.');
   console.log('OK : les résultats sont conservés dans published_picks.');
+
+  const rollbackPool = createMockPool(
+    [makePick('2001', 'MONEYLINE', 'HOME_WIN')],
+    { failPushInsert: true }
+  );
+
+  const rollbackService = {
+    async fetchGamesByDateFresh() {
+      return { games: [makeGame('2001', 'FT', 95, 80)] };
+    }
+  };
+
+  await assert.rejects(
+    settleBasketballDailyPublications(rollbackPool, rollbackService),
+    /Échec simulé de mise en file Push/
+  );
+
+  assert.equal(rollbackPool.state.picks[0].status, 'PENDING');
+  assert.equal(rollbackPool.state.updateCount, 0);
+  assert.equal(rollbackPool.state.outboxEvents.length, 0);
+
+  console.log('OK : rollback restaure le pronostic après échec Push.');
+  console.log('OK : aucune notification partielle conservée.');
+
+  const postponedPick = makePick('3001', 'MONEYLINE', 'HOME_WIN');
+  postponedPick.status = 'POSTPONED';
+
+  const postponedPool = createMockPool([postponedPick]);
+  const postponedService = {
+    async fetchGamesByDateFresh() {
+      return { games: [makeGame('3001', 'FT', 95, 80)] };
+    }
+  };
+
+  await settleBasketballDailyPublications(postponedPool, postponedService);
+
+  assert.equal(postponedPool.state.picks[0].status, 'WON');
+  assert.equal(postponedPool.state.outboxEvents.length, 0);
+
+  console.log('OK : POSTPONED vers WON réglé sans notification.');
+
+  const noUpdatePool = createMockPool(
+    [makePick('4001', 'MONEYLINE', 'HOME_WIN')],
+    { updateRowCount: 0 }
+  );
+
+  const noUpdateService = {
+    async fetchGamesByDateFresh() {
+      return { games: [makeGame('4001', 'FT', 95, 80)] };
+    }
+  };
+
+  await assert.rejects(
+    settleBasketballDailyPublications(noUpdatePool, noUpdateService),
+    /aucune ligne modifiée/
+  );
+
+  assert.equal(noUpdatePool.state.picks[0].status, 'PENDING');
+  assert.equal(noUpdatePool.state.updateCount, 0);
+  assert.equal(noUpdatePool.state.outboxEvents.length, 0);
+
+  console.log('OK : aucune notification si UPDATE ne modifie aucune ligne.');
+  console.log('OK : rollback après rowCount égal à zéro.');
   console.log('TOUS LES TESTS DU RÈGLEMENT AUTOMATIQUE BASKETBALL SONT RÉUSSIS.');
 }
 
