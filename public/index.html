@@ -13541,6 +13541,63 @@ if ("serviceWorker" in navigator) {
       card.appendChild(score);
     }
 
+    const result = pick.result || {};
+    const pickStatus = String(pick.status || result.status || 'PENDING').toUpperCase();
+
+    const statusLabels = {
+      PENDING: 'EN ATTENTE',
+      WON: 'PRONOSTIC VALIDÉ',
+      LOST: 'PRONOSTIC NON VALIDÉ',
+      POSTPONED: 'MATCH REPORTÉ',
+      CANCELLED: 'MATCH ANNULÉ',
+      VOID: 'REMBOURSÉ'
+    };
+
+    const statusStyles = {
+      PENDING: 'background:#263b52;border:1px solid #6485a5;color:#d5e8ff;',
+      WON: 'background:#123f2c;border:1px solid #36b879;color:#9cf0bd;',
+      LOST: 'background:#4a2028;border:1px solid #d65b68;color:#ffb4bd;',
+      POSTPONED: 'background:#493719;border:1px solid #d6a34c;color:#ffdc99;',
+      CANCELLED: 'background:#42242a;border:1px solid #bd6670;color:#ffc0c5;',
+      VOID: 'background:#26364a;border:1px solid #7898bd;color:#c8ddfa;'
+    };
+
+    const resultBox = document.createElement('div');
+    resultBox.style.cssText =
+      'margin-top:13px;padding:12px;border-radius:11px;text-align:center;' +
+      (statusStyles[pickStatus] || statusStyles.PENDING);
+
+    const resultLabel = document.createElement('div');
+    resultLabel.textContent = statusLabels[pickStatus] || 'EN ATTENTE';
+    resultLabel.style.cssText =
+      'font-size:12px;font-weight:900;letter-spacing:.6px;';
+    resultBox.appendChild(resultLabel);
+
+    const validHomeScore =
+      result.homeScore !== null &&
+      result.homeScore !== undefined &&
+      result.homeScore !== '' &&
+      Number.isFinite(Number(result.homeScore)) &&
+      Number(result.homeScore) >= 0;
+
+    const validAwayScore =
+      result.awayScore !== null &&
+      result.awayScore !== undefined &&
+      result.awayScore !== '' &&
+      Number.isFinite(Number(result.awayScore)) &&
+      Number(result.awayScore) >= 0;
+
+    if (validHomeScore && validAwayScore) {
+      const actualScore = document.createElement('div');
+      actualScore.textContent =
+        'SCORE FINAL : ' + Number(result.homeScore) +
+        ' – ' + Number(result.awayScore);
+      actualScore.style.cssText =
+        'font-size:18px;font-weight:900;color:#fff;margin-top:9px;';
+      resultBox.appendChild(actualScore);
+    }
+
+    card.appendChild(resultBox);
     container.appendChild(card);
   }
 

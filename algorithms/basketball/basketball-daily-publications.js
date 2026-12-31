@@ -466,7 +466,36 @@ async function settleBasketballDailyPublications(pool, basketballService) {
 
       if (!eligible.length) continue;
 
-      const date = String(row.publication_date).slice(0, 10);
+      // PostgreSQL peut renvoyer une colonne DATE sous forme d'objet Date.
+      // Utiliser les composantes UTC évite le format anglais de String(Date)
+      // et toute modification accidentelle du jour selon le fuseau horaire.
+      const publicationDate = row.publication_date;
+      let date;
+
+      if (publicationDate instanceof Date) {
+        if (!Number.isFinite(publicationDate.getTime())) {
+          console.error('BATBOT Basketball : date de publication PostgreSQL invalide.');
+          continue;
+        }
+
+        date = [
+          publicationDate.getUTCFullYear(),
+          String(publicationDate.getUTCMonth() + 1).padStart(2, '0'),
+          String(publicationDate.getUTCDate()).padStart(2, '0')
+        ].join('-');
+      } else {
+        const rawDate = String(publicationDate || '');
+        const match = rawDate.match(/^(\d{4}-\d{2}-\d{2})/);
+
+        if (!match) {
+          console.error(
+            `BATBOT Basketball : format de date de publication invalide : ${rawDate}.`
+          );
+          continue;
+        }
+
+        date = match[1];
+      }
 
       let response;
       try {
