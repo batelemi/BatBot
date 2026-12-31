@@ -10720,7 +10720,7 @@ document.addEventListener("keydown",function(event){
       '<span class="batbot-home-sports-card-content">'+
       '<span class="batbot-home-sports-icon" aria-hidden="true"><svg viewBox="0 0 48 48" fill="none" xmlns="http://www.w3.org/2000/svg"><circle cx="24" cy="24" r="19" stroke="currentColor" stroke-width="2.5"/><path d="m24 15 6 4.4-2.3 7.1h-7.4L18 19.4 24 15Z" stroke="currentColor" stroke-width="2.3" stroke-linejoin="round"/><path d="m24 5 0 10m16 0-10 4.4m5 18-7.3-10.9M13 37l7.3-10.5M8 15l10 4.4" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"/></svg></span>'+
       '<span><strong class="batbot-home-sports-card-title">PRONOSTICS FOOT PREMIUM</strong>'+
-      '<span class="batbot-home-sports-card-message">ACCÈS RÉSERVÉ AUX MEMBRES PREMIUM</span></span>'+
+      '<span class="batbot-home-sports-card-message" data-sport-locked>ACCÈS RÉSERVÉ AUX MEMBRES PREMIUM</span></span>'+
       '</span></button>';
     dashboard.appendChild(premiumDailyAccessCard);
 
@@ -11349,14 +11349,29 @@ document.getElementById('headerNotificationsButton')?.addEventListener('click',f
     }
 
     function syncSportCardsAccess(){
-      // Basketball Premium : accès selon l'abonnement actif.
+      const premiumActive=isBatBotPremiumActive();
+
+      // Football Premium : badge visible uniquement sans abonnement actif.
+      const footballButton=premiumDailyAccessCard.querySelector('.batbot-home-sports-card-action');
+      const footballLocked=premiumDailyAccessCard.querySelector('[data-sport-locked]');
+
+      footballButton.disabled=false;
+      if(premiumActive){
+        footballButton.removeAttribute('data-premium-subscribe');
+        footballButton.setAttribute('aria-label','Ouvrir les pronostics Football Premium');
+        footballLocked.hidden=true;
+      }else{
+        footballButton.setAttribute('data-premium-subscribe','');
+        footballButton.setAttribute('aria-label','Voir les offres Premium pour le Football');
+        footballLocked.hidden=false;
+      }
+
+      // Basketball Premium : même vérification de l'abonnement actif.
       const basketButton=basketPremiumCard.querySelector('.batbot-home-sports-card-action');
       const basketLocked=basketPremiumCard.querySelector('[data-sport-locked]');
-      const basketPremiumActive=isBatBotPremiumActive();
 
       basketButton.disabled=false;
-
-      if(basketPremiumActive){
+      if(premiumActive){
         basketButton.removeAttribute('data-premium-subscribe');
         basketButton.setAttribute('aria-label','Ouvrir les pronostics Basketball Premium');
         basketLocked.hidden=true;
