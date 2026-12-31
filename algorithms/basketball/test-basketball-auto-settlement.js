@@ -51,7 +51,7 @@ function createMockPool(initialPicks) {
       if (sql.includes('SELECT publication_date, published_picks')) {
         return {
           rows: [{
-            publication_date: DATE,
+            publication_date: new Date(`${DATE}T00:00:00.000Z`),
             published_picks: state.picks
           }]
         };
