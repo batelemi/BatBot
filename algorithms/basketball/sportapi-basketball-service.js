@@ -355,6 +355,26 @@ function createBasketballService({
     return id;
   }
 
+  async function fetchGameById(gameId) {
+    const id = validateBasketballId(gameId, 'match');
+    const payload = await requestJson(
+      `/basketball/games/${encodeURIComponent(id)}`,
+      'game-by-id'
+    );
+
+    const game = normalizeGame(payload.data);
+
+    if (!game || game.id !== id) {
+      throw new Error('Match Basketball absent ou identifiant invalide.');
+    }
+
+    return {
+      source: 'SportAPI.ai',
+      sport: 'basketball',
+      game
+    };
+  }
+
   async function fetchGameStats(gameId) {
     const id = validateBasketballId(gameId, 'match');
     const payload = await requestJson(
@@ -580,6 +600,8 @@ function createBasketballService({
 
   return {
     fetchGamesByDate,
+    fetchGamesByDateFresh: fetchGamesByDateUncached,
+    fetchGameById,
     fetchGameStats,
     fetchGamePlayers,
     fetchTeamGames,

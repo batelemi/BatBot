@@ -16,6 +16,7 @@
  */
 
 const { getAbidjanDate } = require('../free-daily-predictions');
+const { settleBasketballPick } = require('./basketball-settlement');
 
 const TABLE = 'batbot_basketball_daily_publications';
 const LOCK_ID = 728451907;
@@ -380,6 +381,211 @@ async function getActiveBasketballDailyPicks(
   };
 }
 
+
+async function settleBasketballDailyPublications(pool, basketballService) {
+  assertPool(pool);
+
+  if (
+    !basketballService ||
+    typeof basketballService.fetchGamesByDateFresh !== 'function'
+  ) {
+    throw new Error('Méthode de récupération fraîche des matchs Basketball absente.');
+  }
+
+  return withBasketballPublicationLock(pool, async client => {
+    const result = await client.query(
+      `SELECT publication_date, published_picks
+       FROM ${TABLE}
+       WHERE status = 'PUBLISHED'
+         AND jsonb_typeof(published_picks) = 'array'
+       ORDER BY publication_date ASC`
+    );
+
+    let checkedDates = 0;
+    let settled = 0;
+    let postponed = 0;
+    let cancelled = 0;
+
+    // Une seule recherche individuelle par match pendant ce passage,
+    // même si plusieurs publications contiennent le même identifiant.
+    const gameByIdCache = new Map();
+
+    async function fetchGameByIdOnce(gameId) {
+      const id = String(gameId);
+
+      if (gameByIdCache.has(id)) {
+        return gameByIdCache.get(id);
+      }
+
+      const lookup = (async () => {
+        if (typeof basketballService.fetchGameById !== 'function') {
+          return null;
+        }
+
+        try {
+          const response = await basketballService.fetchGameById(id);
+          const game = response?.game;
+
+          if (!game || game.id === null || game.id === undefined ||
+              String(game.id) !== id) {
+            console.error(
+              `BATBOT Basketball : identifiant invalide dans la recherche individuelle du match ${id}.`
+            );
+            return null;
+          }
+
+          return game;
+        } catch (error) {
+          console.error(
+            `BATBOT Basketball : recherche individuelle impossible pour le match ${id} :`,
+            error.message
+          );
+          return null;
+        }
+      })();
+
+      gameByIdCache.set(id, lookup);
+      return lookup;
+    }
+
+    for (const row of result.rows) {
+      const picks = Array.isArray(row.published_picks)
+        ? row.published_picks
+        : typeof row.published_picks === 'string'
+          ? JSON.parse(row.published_picks)
+          : [];
+
+      if (!Array.isArray(picks)) continue;
+
+      const eligible = picks.filter(pick =>
+        pick &&
+        !['WON', 'LOST', 'VOID', 'CANCELLED'].includes(
+          String(pick.status || 'PENDING').toUpperCase()
+        )
+      );
+
+      if (!eligible.length) continue;
+
+      const date = String(row.publication_date).slice(0, 10);
+
+      let response;
+      try {
+        response = await basketballService.fetchGamesByDateFresh(date, {
+          timezone: TIMEZONE
+        });
+      } catch (error) {
+        console.error(
+          `BATBOT Basketball : récupération des résultats impossible pour ${date} :`,
+          error.message
+        );
+        continue;
+      }
+
+      if (!response || !Array.isArray(response.games)) {
+        console.error(
+          `BATBOT Basketball : réponse de résultats invalide pour ${date}.`
+        );
+        continue;
+      }
+
+      const gamesById = new Map(
+        response.games
+          .filter(game => game && game.id !== null && game.id !== undefined)
+          .map(game => [String(game.id), game])
+      );
+
+      let changed = false;
+      const updatedPicks = [];
+
+      for (const pick of picks) {
+        if (!eligible.includes(pick)) {
+          updatedPicks.push(pick);
+          continue;
+        }
+
+        const id = String(pick.gameId);
+        let game = gamesById.get(id);
+
+        // Un match absent ou encore reporté peut avoir été reprogrammé
+        // à une autre date. On vérifie alors son identifiant directement.
+        if (!game || String(game.status || '').trim().toUpperCase() === 'POST') {
+          const individualGame = await fetchGameByIdOnce(id);
+          if (individualGame) game = individualGame;
+        }
+
+        if (!game) {
+          updatedPicks.push(pick);
+          continue;
+        }
+
+        try {
+          // Vérification stricte avant toute tentative de règlement.
+          if (game.id === null || game.id === undefined ||
+              String(game.id) !== id) {
+            throw new Error('Identifiant du match retourné incompatible.');
+          }
+
+          const settlement = settleBasketballPick(pick, game);
+
+          if (settlement.status === 'PENDING') {
+            if (String(pick.status || 'PENDING').toUpperCase() === 'POSTPONED') {
+              changed = true;
+              updatedPicks.push({ ...pick, status: 'PENDING', result: null });
+            } else {
+              updatedPicks.push(pick);
+            }
+            continue;
+          }
+
+          const nextPick = {
+            ...pick,
+            status: settlement.status,
+            result: {
+              status: settlement.status,
+              homeScore: settlement.homeScore,
+              awayScore: settlement.awayScore,
+              settledAt: settlement.settledAt,
+              source: settlement.source
+            }
+          };
+
+          if (settlement.status !== String(pick.status || 'PENDING').toUpperCase()) {
+            changed = true;
+
+            if (settlement.status === 'WON' || settlement.status === 'LOST' ||
+                settlement.status === 'VOID') settled++;
+            else if (settlement.status === 'POSTPONED') postponed++;
+            else if (settlement.status === 'CANCELLED') cancelled++;
+          }
+
+          updatedPicks.push(nextPick);
+        } catch (error) {
+          console.error(
+            `BATBOT Basketball : règlement ignoré pour le match ${pick.gameId} :`,
+            error.message
+          );
+          updatedPicks.push(pick);
+        }
+      }
+
+      checkedDates++;
+
+      if (changed) {
+        await client.query(
+          `UPDATE ${TABLE}
+           SET published_picks = $2::jsonb,
+               updated_at = NOW()
+           WHERE publication_date = $1
+             AND status = 'PUBLISHED'`,
+          [date, JSON.stringify(updatedPicks)]
+        );
+      }
+    }
+
+    return { checkedDates, settled, postponed, cancelled };
+  });
+}
+
 function startBasketballDailyPublicationScheduler(pool, basketballService) {
   assertPool(pool);
 
@@ -417,7 +623,27 @@ function startBasketballDailyPublicationScheduler(pool, basketballService) {
         'BATBOT Basketball : préparation quotidienne impossible :',
         error.message
       );
-    } finally {
+    }
+
+    try {
+      const settlement = await settleBasketballDailyPublications(
+        pool,
+        basketballService
+      );
+
+      if (!settlement.skipped) {
+        console.log(
+          `BATBOT Basketball : règlement automatique — ${settlement.settled} validé(s)/non validé(s), ${settlement.postponed} reporté(s), ${settlement.cancelled} annulé(s), ${settlement.checkedDates} date(s) vérifiée(s).`
+        );
+      }
+    } catch (error) {
+      console.error(
+        'BATBOT Basketball : règlement automatique impossible :',
+        error.message
+      );
+    }
+
+    finally {
       running = false;
       if (!stopped) {
         timer = setTimeout(tick, RETRY_INTERVAL_MS);
@@ -445,6 +671,7 @@ module.exports = {
   publishBasketballDailyPicks,
   runBasketballDailyPublication,
   getActiveBasketballDailyPicks,
+  settleBasketballDailyPublications,
   startBasketballDailyPublicationScheduler,
   withBasketballPublicationLock,
   LOCK_ID,
