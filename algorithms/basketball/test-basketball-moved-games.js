@@ -32,11 +32,37 @@ function makeGame(id, status, homeScore = null, awayScore = null) {
 function createMockPool(initialPicks) {
   const state = {
     picks: structuredClone(initialPicks),
-    updateCount: 0
+    updateCount: 0,
+    outboxEvents: []
   };
+
+  let transactionSnapshot = null;
 
   const client = {
     async query(sql, params = []) {
+      if (sql.trim() === 'BEGIN') {
+        transactionSnapshot = {
+          picks: structuredClone(state.picks),
+          updateCount: state.updateCount,
+          outboxEvents: structuredClone(state.outboxEvents)
+        };
+        return { rows: [] };
+      }
+
+      if (sql.trim() === 'COMMIT') {
+        transactionSnapshot = null;
+        return { rows: [] };
+      }
+
+      if (sql.trim() === 'ROLLBACK') {
+        if (transactionSnapshot) {
+          state.picks = transactionSnapshot.picks;
+          state.updateCount = transactionSnapshot.updateCount;
+          state.outboxEvents = transactionSnapshot.outboxEvents;
+          transactionSnapshot = null;
+        }
+        return { rows: [] };
+      }
       if (sql.includes('pg_try_advisory_lock')) {
         return { rows: [{ locked: true }] };
       }
@@ -58,6 +84,11 @@ function createMockPool(initialPicks) {
         state.picks = JSON.parse(params[1]);
         state.updateCount++;
         return { rows: [] };
+      }
+
+      if (sql.includes('INSERT INTO batbot_basketball_push_outbox')) {
+        state.outboxEvents.push(params);
+        return { rows: [], rowCount: 1 };
       }
 
       throw new Error(`Requête SQL inattendue : ${sql}`);

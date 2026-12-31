@@ -17,6 +17,11 @@
 
 const { getAbidjanDate } = require('../free-daily-predictions');
 const { settleBasketballPick } = require('./basketball-settlement');
+const {
+  initializeBasketballPushNotifications,
+  enqueueBasketballWinningPick,
+  processBasketballPushOutbox
+} = require('./basketball-push-notifications');
 
 const TABLE = 'batbot_basketball_daily_publications';
 const LOCK_ID = 728451907;
@@ -153,6 +158,8 @@ async function initializeBasketballDailyPublications(pool) {
     ON ${TABLE} (next_retry_at)
     WHERE status IN ('EMPTY', 'ERROR')
   `);
+
+  await initializeBasketballPushNotifications(pool);
 
   console.log('BATBOT Basketball : table des publications quotidiennes initialisée.');
 }
@@ -464,7 +471,6 @@ async function settleBasketballDailyPublications(pool, basketballService) {
         )
       );
 
-      if (!eligible.length) continue;
 
       // PostgreSQL peut renvoyer une colonne DATE sous forme d'objet Date.
       // Utiliser les composantes UTC évite le format anglais de String(Date)
@@ -497,6 +503,8 @@ async function settleBasketballDailyPublications(pool, basketballService) {
         date = match[1];
       }
 
+      if (!eligible.length) continue;
+
       let response;
       try {
         response = await basketballService.fetchGamesByDateFresh(date, {
@@ -525,6 +533,7 @@ async function settleBasketballDailyPublications(pool, basketballService) {
 
       let changed = false;
       const updatedPicks = [];
+      const winningTransitions = [];
 
       for (const pick of picks) {
         if (!eligible.includes(pick)) {
@@ -578,8 +587,14 @@ async function settleBasketballDailyPublications(pool, basketballService) {
             }
           };
 
-          if (settlement.status !== String(pick.status || 'PENDING').toUpperCase()) {
+          const previousStatus = String(pick.status || 'PENDING').toUpperCase();
+
+          if (settlement.status !== previousStatus) {
             changed = true;
+
+            if (previousStatus === 'PENDING' && settlement.status === 'WON') {
+              winningTransitions.push(nextPick);
+            }
 
             if (settlement.status === 'WON' || settlement.status === 'LOST' ||
                 settlement.status === 'VOID') settled++;
@@ -600,14 +615,40 @@ async function settleBasketballDailyPublications(pool, basketballService) {
       checkedDates++;
 
       if (changed) {
-        await client.query(
-          `UPDATE ${TABLE}
-           SET published_picks = $2::jsonb,
-               updated_at = NOW()
-           WHERE publication_date = $1
-             AND status = 'PUBLISHED'`,
-          [date, JSON.stringify(updatedPicks)]
-        );
+        await client.query('BEGIN');
+
+        try {
+          const updateResult = await client.query(
+            `UPDATE ${TABLE}
+             SET published_picks = $2::jsonb,
+                 updated_at = NOW()
+             WHERE publication_date = $1
+               AND status = 'PUBLISHED'`,
+            [date, JSON.stringify(updatedPicks)]
+          );
+
+          if (updateResult.rowCount !== 1) {
+            throw new Error(
+              `Mise à jour de la publication ${date} impossible : aucune ligne modifiée.`
+            );
+          }
+
+          for (const pick of winningTransitions) {
+            await enqueueBasketballWinningPick(client, date, pick);
+          }
+
+          await client.query('COMMIT');
+        } catch (error) {
+          try {
+            await client.query('ROLLBACK');
+          } catch (rollbackError) {
+            console.error(
+              'BATBOT Basketball : échec du rollback :',
+              rollbackError.message
+            );
+          }
+          throw error;
+        }
       }
     }
 
@@ -665,6 +706,8 @@ function startBasketballDailyPublicationScheduler(pool, basketballService) {
           `BATBOT Basketball : règlement automatique — ${settlement.settled} validé(s)/non validé(s), ${settlement.postponed} reporté(s), ${settlement.cancelled} annulé(s), ${settlement.checkedDates} date(s) vérifiée(s).`
         );
       }
+
+      await processBasketballPushOutbox(pool);
     } catch (error) {
       console.error(
         'BATBOT Basketball : règlement automatique impossible :',
