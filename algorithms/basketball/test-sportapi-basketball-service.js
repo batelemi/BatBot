@@ -19,6 +19,70 @@ async function main() {
     fetchImpl: async url => {
       calls.push(url);
 
+      if (url.endsWith('/basketball/games/123')) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            success: true,
+            data: {
+              id: 123,
+              start: '2026-12-31T10:00:00Z',
+              status: 'FT',
+              home: { id: 10, name: 'Team One', score: 85 },
+              away: { id: 20, name: 'Team Two', score: 78 }
+            }
+          })
+        };
+      }
+
+      if (url.endsWith('/basketball/games/124')) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            success: true,
+            data: {
+              id: 999,
+              start: '2026-12-31T10:00:00Z',
+              status: 'FT',
+              home: { id: 10, name: 'Team One', score: 85 },
+              away: { id: 20, name: 'Team Two', score: 78 }
+            }
+          })
+        };
+      }
+
+      if (url.endsWith('/basketball/games/125')) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            success: true,
+            data: null
+          })
+        };
+      }
+
+      if (url.endsWith('/basketball/games/126')) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            success: false
+          })
+        };
+      }
+
+      if (url.endsWith('/basketball/games/127')) {
+        return {
+          ok: false,
+          status: 404,
+          headers: { get: () => null },
+          text: async () => 'Match introuvable'
+        };
+      }
+
       if (url.endsWith('/basketball/games/123/stats')) {
         return {
           ok: true,
@@ -150,14 +214,50 @@ async function main() {
       /Identifiant match invalide/
     );
 
-    assert.equal(calls.length, 5);
-    assert.equal(quotaCalls.length, 5);
+    const fetchedGame = await service.fetchGameById(123);
+    assert.equal(fetchedGame.game.id, '123');
+    assert.equal(fetchedGame.game.status, 'FT');
+    assert.equal(fetchedGame.game.home.score, 85);
+    assert.equal(fetchedGame.game.away.score, 78);
+
+    await assert.rejects(
+      () => service.fetchGameById(124),
+      /Match Basketball absent ou identifiant invalide/
+    );
+
+    await assert.rejects(
+      () => service.fetchGameById(125),
+      /Match Basketball absent ou identifiant invalide/
+    );
+
+    await assert.rejects(
+      () => service.fetchGameById(126),
+      /Réponse SportAPI Basketball invalide/
+    );
+
+    await assert.rejects(
+      () => service.fetchGameById(127),
+      /HTTP 404/
+    );
+
+    await assert.rejects(
+      () => service.fetchGameById('../123'),
+      /Identifiant match invalide/
+    );
+
+    assert.equal(calls.length, 10);
+    assert.equal(quotaCalls.length, 10);
     assert.deepEqual(quotaCalls, [
       'basketball-game-stats',
       'basketball-game-players',
       'basketball-team-games',
       'basketball-team-games',
-      'basketball-head-to-head'
+      'basketball-head-to-head',
+      'basketball-game-by-id',
+      'basketball-game-by-id',
+      'basketball-game-by-id',
+      'basketball-game-by-id',
+      'basketball-game-by-id'
     ]);
 
     console.log('OK : statistiques collectives validées.');
